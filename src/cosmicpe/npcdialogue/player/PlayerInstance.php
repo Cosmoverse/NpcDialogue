@@ -78,19 +78,16 @@ final class PlayerInstance{
 	}
 
 	public function sendDialogue(NpcDialogue $dialogue) : void{
-		if($this->current_dialogue !== null && $this->current_dialogue->status !== PlayerNpcDialogueInfo::STATUS_CLOSED){
-			$update = $this->current_dialogue->dialogue->getTexture() === $dialogue->getTexture();
-			if($update){
-				$this->current_dialogue->dialogue = $dialogue;
-				$this->sendDialogueWindow($this->current_dialogue);
-			}else{
-				$this->removeCurrentDialogue();
-				$this->next_dialogue = new PlayerNpcDialogueInfo($this->current_dialogue->actor_runtime_id, $dialogue, PlayerNpcDialogueInfo::STATUS_SENT, 0);
-			}
-		}else{
+		if($this->current_dialogue === null || $this->current_dialogue->status === PlayerNpcDialogueInfo::STATUS_CLOSED){
 			$this->removeCurrentDialogue();
 			$this->current_dialogue = new PlayerNpcDialogueInfo(Entity::nextRuntimeId(), $dialogue, PlayerNpcDialogueInfo::STATUS_SENT, 0);
 			$this->sendDialogueInternal($this->current_dialogue);
+		}elseif($this->current_dialogue->dialogue->getTexture() === $dialogue->getTexture()){
+			$this->current_dialogue->dialogue = $dialogue;
+			$this->sendDialogueWindow($this->current_dialogue);
+		}else{
+			$this->removeCurrentDialogue();
+			$this->next_dialogue = new PlayerNpcDialogueInfo($this->current_dialogue->actor_runtime_id, $dialogue, PlayerNpcDialogueInfo::STATUS_SENT, 0);
 		}
 	}
 
