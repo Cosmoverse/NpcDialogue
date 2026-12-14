@@ -8,9 +8,9 @@ use cosmicpe\npcdialogue\dialogue\NpcDialogue;
 
 final class PlayerNpcDialogueInfo{
 
-	public const STATUS_SENT = 0;
-	public const STATUS_RECEIVED = 1;
-	public const STATUS_CLOSED = 2;
+	public const int STATUS_SENT = 0;
+	public const int STATUS_RECEIVED = 1;
+	public const int STATUS_CLOSED = 2;
 
 	/**
 	 * @param int $actor_runtime_id

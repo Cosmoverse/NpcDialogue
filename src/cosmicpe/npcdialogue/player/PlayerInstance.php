@@ -138,15 +138,16 @@ final class PlayerInstance{
 	}
 
 	public function onDialogueClose(int $id) : void{
-		if($this->current_dialogue !== null && $this->current_dialogue->actor_runtime_id === $id && $this->current_dialogue->dialogue !== NullNpcDialogue::instance()){
-			$this->current_dialogue->status = PlayerNpcDialogueInfo::STATUS_CLOSED;
-			if($this->next_dialogue !== null){
-				$this->current_dialogue = $this->next_dialogue;
-				$this->next_dialogue = null;
-				$this->sendDialogueInternal($this->current_dialogue);
-			}else{
-				$this->removeCurrentDialogue();
-			}
+		if($this->current_dialogue === null || $this->current_dialogue->actor_runtime_id !== $id || $this->current_dialogue->dialogue === NullNpcDialogue::instance()){
+			return;
+		}
+		$this->current_dialogue->status = PlayerNpcDialogueInfo::STATUS_CLOSED;
+		if($this->next_dialogue !== null){
+			$this->current_dialogue = $this->next_dialogue;
+			$this->next_dialogue = null;
+			$this->sendDialogueInternal($this->current_dialogue);
+		}else{
+			$this->removeCurrentDialogue();
 		}
 	}
 
