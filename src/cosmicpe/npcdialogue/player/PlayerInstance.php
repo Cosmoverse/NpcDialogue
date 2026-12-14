@@ -137,7 +137,7 @@ final class PlayerInstance{
 	}
 
 	public function onDialogueClose() : void{
-		if($this->current_dialogue !== null && $this->current_dialogue->dialogue === NullNpcDialogue::instance()){
+		if($this->current_dialogue !== null && $this->current_dialogue->dialogue !== NullNpcDialogue::instance()){
 			$this->current_dialogue->status = PlayerNpcDialogueInfo::STATUS_CLOSED;
 			if($this->next_dialogue !== null){
 				$this->current_dialogue = $this->next_dialogue;
