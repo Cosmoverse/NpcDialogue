@@ -26,4 +26,16 @@ class NpcDialogueException extends RuntimeException{
 	 * server.
 	 */
 	public const ERR_PLAYER_RESPONSE_INVALID = 100003;
+
+	/**
+	 * @param self::ERR_* $error
+	 * @return string
+	 */
+	public static function errorToString(int $error) : string{
+		return match($error){
+			self::ERR_PLAYER_CLOSED => "closed",
+			self::ERR_PLAYER_DISCONNECTED => "disconnected",
+			self::ERR_PLAYER_RESPONSE_INVALID => "invalid response",
+		};
+	}
 }

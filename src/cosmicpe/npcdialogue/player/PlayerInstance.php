@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace cosmicpe\npcdialogue\player;
 
+use cosmicpe\npcdialogue\NpcDialogueException;
 use Logger;
 use cosmicpe\npcdialogue\dialogue\NpcDialogue;
 use cosmicpe\npcdialogue\dialogue\NpcDialogueButton;
@@ -40,16 +41,16 @@ final class PlayerInstance{
 		$dialogue = $this->getCurrentDialogue();
 		if($dialogue !== null){
 			$dialogue->onPlayerDisconnect($this->player);
-			$this->removeCurrentDialogue();
+			$this->removeCurrentDialogue(NpcDialogueException::ERR_PLAYER_DISCONNECTED);
 		}
 	}
 
 	public function tick() : bool{
-		if($this->current_dialogue === null || $this->current_dialogue->status === PlayerNpcDialogueInfo::STATUS_CLOSED || $this->current_dialogue->dialogue !== NullNpcDialogue::instance()){
+		if($this->current_dialogue === null || $this->current_dialogue->status === PlayerNpcDialogueInfo::STATUS_CLOSED || $this->current_dialogue->dialogue === NullNpcDialogue::instance()){
 			return false;
 		}
 		if(++$this->current_dialogue->tick >= 8){
-			$this->onDialogueClose();
+			$this->onDialogueClose($this->current_dialogue->actor_runtime_id);
 		}
 		return true;
 	}
@@ -136,13 +137,15 @@ final class PlayerInstance{
 		}
 	}
 
-	public function onDialogueClose() : void{
-		if($this->current_dialogue !== null && $this->current_dialogue->dialogue !== NullNpcDialogue::instance()){
+	public function onDialogueClose(int $id) : void{
+		if($this->current_dialogue !== null && $this->current_dialogue->actor_runtime_id === $id && $this->current_dialogue->dialogue !== NullNpcDialogue::instance()){
 			$this->current_dialogue->status = PlayerNpcDialogueInfo::STATUS_CLOSED;
 			if($this->next_dialogue !== null){
 				$this->current_dialogue = $this->next_dialogue;
 				$this->next_dialogue = null;
 				$this->sendDialogueInternal($this->current_dialogue);
+			}else{
+				$this->removeCurrentDialogue();
 			}
 		}
 	}
@@ -166,22 +169,29 @@ final class PlayerInstance{
 			$dialogue->onPlayerRespond($this->player, $index);
 		}else{
 			$dialogue->onPlayerRespondInvalid($this->player, $index);
+			$this->removeCurrentDialogue(NpcDialogueException::ERR_PLAYER_RESPONSE_INVALID);
 		}
 		if($this->getCurrentDialogue() === $dialogue){
 			$this->removeCurrentDialogue();
 		}
 	}
 
-	public function removeCurrentDialogue() : ?PlayerNpcDialogueInfo{
+	/**
+	 * @param NpcDialogueException::ERR_* $reason
+	 * @return PlayerNpcDialogueInfo|null
+	 */
+	public function removeCurrentDialogue(int $reason = NpcDialogueException::ERR_PLAYER_CLOSED) : ?PlayerNpcDialogueInfo{
 		if($this->current_dialogue === null || $this->current_dialogue->dialogue === NullNpcDialogue::instance()){
 			return null;
 		}
 
-		$this->logger->debug("Closed dialogue");
+		$this->logger->debug("Removed dialogue due to: " . NpcDialogueException::errorToString($reason));
 		$current_dialogue = $this->current_dialogue;
-		$current_dialogue->dialogue->onPlayerClose($this->player);
+		$dialogue = $current_dialogue->dialogue;
 		$current_dialogue->dialogue = NullNpcDialogue::instance();
-
+		if($reason === NpcDialogueException::ERR_PLAYER_CLOSED){
+			$dialogue->onPlayerClose($this->player);
+		}
 		$session = $this->player->getNetworkSession();
 		$session->sendDataPacket(NpcDialoguePacket::create($current_dialogue->actor_runtime_id, NpcDialoguePacket::ACTION_CLOSE, "", "", "", ""));
 		$session->sendDataPacket(RemoveActorPacket::create($current_dialogue->actor_runtime_id));

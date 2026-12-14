@@ -82,7 +82,7 @@ final class PlayerManager{
 			}elseif($packet->requestType === NpcRequestPacket::REQUEST_EXECUTE_OPENING_COMMANDS){
 				$instance->onDialogueReceive();
 			}elseif($packet->requestType === NpcRequestPacket::REQUEST_EXECUTE_CLOSING_COMMANDS){
-				$instance->onDialogueClose();
+				$instance->onDialogueClose($packet->actorRuntimeId);
 			}
 		}, EventPriority::MONITOR, $plugin);
 		$manager->registerEvent(DataPacketSendEvent::class, function(DataPacketSendEvent $event) : void{
