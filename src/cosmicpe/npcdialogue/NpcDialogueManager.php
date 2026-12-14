@@ -18,7 +18,6 @@ use pocketmine\plugin\Plugin;
 use SOFe\AwaitGenerator\Await;
 use function array_keys;
 use function array_values;
-use function var_dump;
 
 final class NpcDialogueManager{
 
@@ -34,9 +33,9 @@ final class NpcDialogueManager{
 		self::$manager->init($plugin);
 	}
 
-	public static function send(Player $player, NpcDialogue $dialogue, bool $update_existing = false) : void{
+	public static function send(Player $player, NpcDialogue $dialogue) : void{
 		self::$manager !== null || throw new BadMethodCallException("NpcDialog is not registered");
-		self::$manager->getPlayer($player)->sendDialogue($dialogue, $update_existing);
+		self::$manager->getPlayer($player)->sendDialogue($dialogue);
 	}
 
 	/**
@@ -48,15 +47,14 @@ final class NpcDialogueManager{
 	 * @param NpcDialogueTexture|null $texture
 	 * @param array<TKey, NpcDialogueButton> $buttons
 	 * @param list<TResponseType>|null $button_mapping
-	 * @param bool $update_existing
 	 * @return Generator<mixed, Await::RESOLVE|Await::REJECT, mixed, ($button_mapping is null ? TKey : TResponseType)>
 	 */
-	public static function request(Player $player, string $name, string $text, ?NpcDialogueTexture $texture = null, array $buttons = [], ?array $button_mapping = null, bool $update_existing = false) : Generator{
+	public static function request(Player $player, string $name, string $text, ?NpcDialogueTexture $texture = null, array $buttons = [], ?array $button_mapping = null) : Generator{
 		self::$manager !== null || throw new BadMethodCallException("NpcDialog is not registered");
 		$instance = self::$manager->getPlayerNullable($player) ?? throw new NpcDialogueException("Player is not connected", NpcDialogueException::ERR_PLAYER_DISCONNECTED);
 		$texture ??= new DefaultNpcDialogueTexture(DefaultNpcDialogueTexture::TEXTURE_NPC_10);
 		$button_mapping ??= array_keys($buttons);
-		return yield from Await::promise(static fn(Closure $resolve, Closure $reject) => $instance->sendDialogue(new AsyncNpcDialogue($name, $text, $texture, array_values($buttons), $button_mapping, $resolve, $reject), $update_existing));
+		return yield from Await::promise(static fn(Closure $resolve, Closure $reject) => $instance->sendDialogue(new AsyncNpcDialogue($name, $text, $texture, array_values($buttons), $button_mapping, $resolve, $reject)));
 	}
 
 	public static function remove(Player $player) : ?NpcDialogue{

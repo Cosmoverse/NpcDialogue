@@ -77,8 +77,9 @@ final class PlayerInstance{
 		));
 	}
 
-	public function sendDialogue(NpcDialogue $dialogue, bool $update = false) : void{
+	public function sendDialogue(NpcDialogue $dialogue) : void{
 		if($this->current_dialogue !== null && $this->current_dialogue->status !== PlayerNpcDialogueInfo::STATUS_CLOSED){
+			$update = $this->current_dialogue->dialogue->getTexture() === $dialogue->getTexture();
 			if($update){
 				$this->current_dialogue->dialogue = $dialogue;
 				$this->sendDialogueWindow($this->current_dialogue);
