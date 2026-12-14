@@ -159,10 +159,14 @@ final class PlayerInstance{
 	public function onDialogueRespond(string $scene_name, int $index) : void{
 		$info = $this->getCurrentDialogueInfo();
 		if($info !== null && (int) $scene_name === $info->actor_runtime_id){
-			if(isset($info->dialogue->getButtons()[$index])){
-				$info->dialogue->onPlayerRespond($this->player, $index);
+			$dialogue = $info->dialogue;
+			if(isset($dialogue->getButtons()[$index])){
+				$dialogue->onPlayerRespond($this->player, $index);
 			}else{
-				$info->dialogue->onPlayerRespondInvalid($this->player, $index);
+				$dialogue->onPlayerRespondInvalid($this->player, $index);
+			}
+			if($this->getCurrentDialogue() === $dialogue){
+				$this->removeCurrentDialogue();
 			}
 		}
 	}
