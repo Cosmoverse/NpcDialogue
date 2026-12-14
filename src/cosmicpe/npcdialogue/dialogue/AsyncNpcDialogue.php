@@ -35,22 +35,6 @@ final class AsyncNpcDialogue implements NpcDialogue{
 		public Closure $reject
 	){}
 
-	public function getName() : string{
-		return $this->name;
-	}
-
-	public function getText() : string{
-		return $this->text;
-	}
-
-	public function getTexture() : NpcDialogueTexture{
-		return $this->texture;
-	}
-
-	public function getButtons() : array{
-		return $this->buttons;
-	}
-
 	public function onPlayerRespond(Player $player, int $button) : void{
 		$resolve = $this->resolve;
 		$this->resolve = static fn($_) => throw new RuntimeException("Duplicate resolution");

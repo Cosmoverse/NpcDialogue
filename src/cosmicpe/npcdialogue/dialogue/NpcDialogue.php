@@ -9,16 +9,12 @@ use pocketmine\player\Player;
 
 interface NpcDialogue{
 
-	public function getName() : string;
+	public string $name{ get; }
+	public string $text{ get; }
+	public NpcDialogueTexture $texture{ get; }
 
-	public function getText() : string;
-
-	public function getTexture() : NpcDialogueTexture;
-
-	/**
-	 * @return NpcDialogueButton[]
-	 */
-	public function getButtons() : array;
+	/** @var array<int, NpcDialogueButton> */
+	public array $buttons{ get; }
 
 	public function onPlayerRespond(Player $player, int $button) : void;
 

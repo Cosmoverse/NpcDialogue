@@ -21,31 +21,15 @@ final class SimpleNpcDialogue implements NpcDialogue{
 	 * @param (Closure(Player) : void)|null $on_disconnect
 	 */
 	public function __construct(
-		readonly private string $name,
-		readonly private string $text,
-		readonly private NpcDialogueTexture $texture,
-		readonly private array $buttons,
+		readonly public string $name,
+		readonly public string $text,
+		readonly public NpcDialogueTexture $texture,
+		readonly public array $buttons,
 		readonly private ?Closure $on_respond = null,
 		readonly private ?Closure $on_close = null,
 		readonly private ?Closure $on_response_invalid = null,
 		readonly private ?Closure $on_disconnect = null
 	){}
-
-	public function getName() : string{
-		return $this->name;
-	}
-
-	public function getText() : string{
-		return $this->text;
-	}
-
-	public function getTexture() : NpcDialogueTexture{
-		return $this->texture;
-	}
-
-	public function getButtons() : array{
-		return $this->buttons;
-	}
 
 	public function onPlayerRespond(Player $player, int $button) : void{
 		$this->buttons[$button]->onClick($player);

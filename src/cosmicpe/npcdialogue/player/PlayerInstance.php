@@ -83,7 +83,7 @@ final class PlayerInstance{
 			$this->removeCurrentDialogue();
 			$this->current_dialogue = new PlayerNpcDialogueInfo(Entity::nextRuntimeId(), $dialogue, PlayerNpcDialogueInfo::STATUS_SENT, 0);
 			$this->sendDialogueInternal($this->current_dialogue);
-		}elseif($this->current_dialogue->dialogue->getTexture() === $dialogue->getTexture()){
+		}elseif($this->current_dialogue->dialogue->texture === $dialogue->texture){
 			$this->current_dialogue->dialogue = $dialogue;
 			$this->sendDialogueWindow($this->current_dialogue);
 		}else{
@@ -98,7 +98,7 @@ final class PlayerInstance{
 		$metadata = new EntityMetadataCollection();
 		$metadata->setGenericFlag(EntityMetadataFlags::IMMOBILE, true);
 		$metadata->setByte(EntityMetadataProperties::HAS_NPC_COMPONENT, 1);
-		foreach($info->dialogue->getTexture()->apply($info->actor_runtime_id, $metadata, new Vector3(0.0, -2.0, 0.0)) as $packet){
+		foreach($info->dialogue->texture->apply($info->actor_runtime_id, $metadata, new Vector3(0.0, -2.0, 0.0)) as $packet){
 			$session->sendDataPacket($packet);
 		}
 		$this->sendDialogueWindow($info);
@@ -114,16 +114,16 @@ final class PlayerInstance{
 		$session->sendDataPacket(NpcDialoguePacket::create(
 			$info->actor_runtime_id,
 			NpcDialoguePacket::ACTION_OPEN,
-			$info->dialogue->getText(),
+			$info->dialogue->text,
 			(string) $info->actor_runtime_id,
-			$info->dialogue->getName(),
+			$info->dialogue->name,
 			json_encode(array_map(static fn(NpcDialogueButton $button) : array => [
-				"button_name" => $button->getName(),
-				"text" => $button->getText(),
-				"data" => $button->getData(),
-				"mode" => $button->getMode(),
-				"type" => $button->getType()
-			], $info->dialogue->getButtons()), JSON_THROW_ON_ERROR)
+				"button_name" => $button->name,
+				"text" => $button->text,
+				"data" => $button->data,
+				"mode" => $button->mode,
+				"type" => $button->type
+			], $info->dialogue->buttons), JSON_THROW_ON_ERROR)
 		));
 		if($is_op){
 			$this->modify_abilities = false;
@@ -166,7 +166,7 @@ final class PlayerInstance{
 			return;
 		}
 		$dialogue = $info->dialogue;
-		if(isset($dialogue->getButtons()[$index])){
+		if(isset($dialogue->buttons[$index])){
 			$dialogue->onPlayerRespond($this->player, $index);
 		}else{
 			$dialogue->onPlayerRespondInvalid($this->player, $index);

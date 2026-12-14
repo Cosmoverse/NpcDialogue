@@ -8,15 +8,11 @@ use pocketmine\player\Player;
 
 interface NpcDialogueButton{
 
-	public function getName() : string;
-
-	public function getText() : string;
-
-	public function getData() : ?string;
-
-	public function getMode() : int;
-
-	public function getType() : int;
+	public string $name{ get; }
+	public string $text{ get; }
+	public ?string $data{ get; }
+	public int $mode{ get; }
+	public int $type{ get; }
 
 	public function onClick(Player $player) : void;
 }

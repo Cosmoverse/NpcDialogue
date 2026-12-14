@@ -26,34 +26,14 @@ final class SimpleNpcDialogueButton implements NpcDialogueButton{
 	 * @param int $type
 	 * @param (Closure(Player) : void)|null $on_click
 	 */
-	private function __construct(
-		private string $name,
-		private string $text,
-		private ?string $data,
-		private int $mode,
-		private int $type,
-		private ?Closure $on_click
+	public function __construct(
+		readonly public string $name,
+		readonly public string $text,
+		readonly public ?string $data,
+		readonly public int $mode,
+		readonly public int $type,
+		readonly private ?Closure $on_click
 	){}
-
-	public function getName() : string{
-		return $this->name;
-	}
-
-	public function getText() : string{
-		return $this->text;
-	}
-
-	public function getData() : ?string{
-		return $this->data;
-	}
-
-	public function getMode() : int{
-		return $this->mode;
-	}
-
-	public function getType() : int{
-		return $this->type;
-	}
 
 	public function onClick(Player $player) : void{
 		if($this->on_click !== null){

@@ -11,42 +11,30 @@ use RuntimeException;
 final class NullNpcDialogue implements NpcDialogue{
 
 	public static function instance() : self{
-		static $instance = null;
-		return $instance ??= new self();
+		static $instance = new self();
+		return $instance;
 	}
 
-	private function __construct(){
-	}
+	public string $name{ get => throw new RuntimeException("Cannot get name of null dialogue"); }
+	public string $text{ get => throw new RuntimeException("Cannot get text of null dialogue"); }
+	public NpcDialogueTexture $texture{ get => throw new RuntimeException("Cannot get texture of null dialogue"); }
+	public array $buttons{ get => throw new RuntimeException("Cannot get buttons of null dialogue"); }
 
-	public function getName() : string{
-		throw new RuntimeException("Cannot get name of null dialogue");
-	}
+	private function __construct(){}
 
-	public function getText() : string{
-		throw new RuntimeException("Cannot get text of null dialogue");
-	}
-
-	public function getTexture() : NpcDialogueTexture{
-		throw new RuntimeException("Cannot get texture of null dialogue");
-	}
-
-	public function getButtons() : array{
-		throw new RuntimeException("Cannot get buttons of null dialogue");
-	}
-
-	public function onPlayerRespond(Player $player, int $button) : void{
+	public function onPlayerRespond(Player $player, int $button) : never{
 		throw new RuntimeException("Cannot handle response in a null dialogue");
 	}
 
-	public function onPlayerRespondInvalid(Player $player, int $invalid_response) : void{
+	public function onPlayerRespondInvalid(Player $player, int $invalid_response) : never{
 		throw new RuntimeException("Cannot handle response in a null dialogue");
 	}
 
-	public function onPlayerClose(Player $player) : void{
+	public function onPlayerClose(Player $player) : never{
 		throw new RuntimeException("Cannot close a null dialogue");
 	}
 
-	public function onPlayerDisconnect(Player $player) : void{
+	public function onPlayerDisconnect(Player $player) : never{
 		throw new RuntimeException("Cannot handle disconnect in a null dialogue");
 	}
 }
