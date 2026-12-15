@@ -8,7 +8,6 @@ use cosmicpe\npcdialogue\NpcDialogueException;
 use Logger;
 use cosmicpe\npcdialogue\dialogue\NpcDialogue;
 use cosmicpe\npcdialogue\dialogue\NpcDialogueButton;
-use cosmicpe\npcdialogue\dialogue\NullNpcDialogue;
 use pocketmine\entity\Entity;
 use pocketmine\math\Vector3;
 use pocketmine\network\mcpe\protocol\NpcDialoguePacket;
@@ -88,9 +87,9 @@ final class PlayerInstance{
 	public function sendDialogue(NpcDialogue $dialogue) : void{
 		$info = $this->current_dialogue;
 		if($info === null || $info->status === PlayerNpcDialogueInfo::STATUS_CLOSED){
-			$this->current_dialogue = new PlayerNpcDialogueInfo(Entity::nextRuntimeId(), $dialogue, PlayerNpcDialogueInfo::nextScene(), PlayerNpcDialogueInfo::STATUS_SENT, 0);
+			$this->current_dialogue = new PlayerNpcDialogueInfo(Entity::nextRuntimeId(), $dialogue, PlayerNpcDialogueInfo::nextScene());
 			$this->sendDialogueInternal($this->current_dialogue);
-		}elseif($info->dialogue !== NullNpcDialogue::instance() && $info->dialogue->texture === $dialogue->texture){
+		}elseif($info->dialogue !== null && $info->dialogue->texture === $dialogue->texture){
 			$previous = $info->dialogue;
 			$info->dialogue = $dialogue;
 			$info->status = PlayerNpcDialogueInfo::STATUS_AWAITING_CLOSE_FOR_REUSE;
@@ -101,7 +100,7 @@ final class PlayerInstance{
 			$previous->onPlayerClose($this->player);
 		}else{
 			$previous = $this->next_dialogue;
-			$this->next_dialogue = new PlayerNpcDialogueInfo(Entity::nextRuntimeId(), $dialogue, PlayerNpcDialogueInfo::nextScene(), PlayerNpcDialogueInfo::STATUS_SENT, 0);
+			$this->next_dialogue = new PlayerNpcDialogueInfo(Entity::nextRuntimeId(), $dialogue, PlayerNpcDialogueInfo::nextScene());
 			$this->removeCurrentDialogue();
 			$previous?->dialogue->onPlayerClose($this->player);
 		}
@@ -185,12 +184,11 @@ final class PlayerInstance{
 	}
 
 	public function getCurrentDialogueInfo() : ?PlayerNpcDialogueInfo{
-		$dialogue = $this->current_dialogue?->dialogue;
-		return $dialogue !== NullNpcDialogue::instance() ? $this->current_dialogue : null;
+		return $this->current_dialogue?->dialogue !== null ? $this->current_dialogue : null;
 	}
 
 	public function getCurrentDialogue() : ?NpcDialogue{
-		return $this->getCurrentDialogueInfo()?->dialogue;
+		return $this->current_dialogue?->dialogue;
 	}
 
 	public function onDialogueRespond(int $id, string $scene, int $index) : void{
@@ -221,14 +219,13 @@ final class PlayerInstance{
 		}
 
 		$this->logger->debug("Removed dialogue due to: " . NpcDialogueException::errorToString($reason));
-		$current_dialogue = $this->current_dialogue;
-		$dialogue = $current_dialogue->dialogue;
-		$current_dialogue->dialogue = NullNpcDialogue::instance();
-		$current_dialogue->status = PlayerNpcDialogueInfo::STATUS_AWAITING_CLOSE_FOR_REMOVAL;
-		$current_dialogue->tick = 0;
+		$dialogue = $info->dialogue;
+		$info->dialogue = null;
+		$info->status = PlayerNpcDialogueInfo::STATUS_AWAITING_CLOSE_FOR_REMOVAL;
+		$info->tick = 0;
 		$session = $this->player->getNetworkSession();
-		$session->sendDataPacket(NpcDialoguePacket::create($current_dialogue->actor_runtime_id, NpcDialoguePacket::ACTION_CLOSE, "", "", "", ""));
-		$session->sendDataPacket(RemoveActorPacket::create($current_dialogue->actor_runtime_id));
+		$session->sendDataPacket(NpcDialoguePacket::create($info->actor_runtime_id, NpcDialoguePacket::ACTION_CLOSE, "", "", "", ""));
+		$session->sendDataPacket(RemoveActorPacket::create($info->actor_runtime_id));
 		$this->manager->tick($this->player);
 		if($reason === NpcDialogueException::ERR_PLAYER_CLOSED){
 			$dialogue->onPlayerClose($this->player);

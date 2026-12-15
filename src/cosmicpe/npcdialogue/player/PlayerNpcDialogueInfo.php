@@ -24,16 +24,16 @@ final class PlayerNpcDialogueInfo{
 
 	/**
 	 * @param int $actor_runtime_id
-	 * @param NpcDialogue $dialogue
+	 * @param NpcDialogue|null $dialogue
 	 * @param string $scene
 	 * @param self::STATUS_* $status
 	 * @param int $tick
 	 */
 	public function __construct(
 		readonly public int $actor_runtime_id,
-		public NpcDialogue $dialogue,
+		public ?NpcDialogue $dialogue,
 		public string $scene,
-		public int $status,
-		public int $tick
+		public int $status = self::STATUS_SENT,
+		public int $tick = 0
 	){}
 }
