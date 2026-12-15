@@ -199,9 +199,9 @@ final class PlayerInstance{
 
 	/**
 	 * @param NpcDialogueException::ERR_* $reason
-	 * @return PlayerNpcDialogueInfo|null
+	 * @return NpcDialogue|null
 	 */
-	public function removeCurrentDialogue(int $reason = NpcDialogueException::ERR_PLAYER_CLOSED) : ?PlayerNpcDialogueInfo{
+	public function removeCurrentDialogue(int $reason = NpcDialogueException::ERR_PLAYER_CLOSED) : ?NpcDialogue{
 		$info = $this->getCurrentDialogueInfo();
 		if($info === null){
 			return null;
@@ -220,6 +220,6 @@ final class PlayerInstance{
 		if($reason === NpcDialogueException::ERR_PLAYER_CLOSED){
 			$dialogue->onPlayerClose($this->player);
 		}
-		return $current_dialogue;
+		return $dialogue;
 	}
 }
