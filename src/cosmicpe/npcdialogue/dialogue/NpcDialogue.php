@@ -16,6 +16,8 @@ interface NpcDialogue{
 	/** @var array<int, NpcDialogueButton> */
 	public array $buttons{ get; }
 
+	public function onPlayerOpen(Player $player) : void;
+
 	public function onPlayerRespond(Player $player, int $button) : void;
 
 	public function onPlayerRespondInvalid(Player $player, int $invalid_response) : void;

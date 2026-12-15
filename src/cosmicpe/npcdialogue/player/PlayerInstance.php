@@ -148,11 +148,15 @@ final class PlayerInstance{
 	public function onDialogueReceive(int $id) : void{
 		$info = $this->getCurrentDialogueInfo();
 		if($info !== null && $info->actor_runtime_id === $id){
-			$info->status = match($info->status){
+			$status = match($info->status){
 				PlayerNpcDialogueInfo::STATUS_SENT => PlayerNpcDialogueInfo::STATUS_RECEIVED,
 				PlayerNpcDialogueInfo::STATUS_AWAITING_CLOSE_FOR_REUSE => PlayerNpcDialogueInfo::STATUS_RECEIVED_AWAITING_CLOSE_FOR_REUSE,
 				default => $info->status
 			};
+			if($status !== $info->status){
+				$info->status = $status;
+				$info->dialogue->onPlayerOpen($this->player);
+			}
 		}
 	}
 

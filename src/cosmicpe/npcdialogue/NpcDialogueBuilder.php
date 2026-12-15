@@ -25,7 +25,7 @@ use pocketmine\player\Player;
 final class NpcDialogueBuilder{
 
 	public static function create() : self{
-		return new self("Default name", "Default text", new DefaultNpcDialogueTexture(DefaultNpcDialogueTexture::TEXTURE_NPC_10), [], null, null);
+		return new self("Default name", "Default text", new DefaultNpcDialogueTexture(DefaultNpcDialogueTexture::TEXTURE_NPC_10), [], null, null, null);
 	}
 
 	/**
@@ -35,6 +35,7 @@ final class NpcDialogueBuilder{
 	 * @param list<NpcDialogueButton> $buttons
 	 * @param (Closure(Player, int) : void)|null $on_respond
 	 * @param (Closure(Player) : void)|null $on_close
+	 * @param (Closure(Player) : void)|null $on_open
 	 */
 	private function __construct(
 		public string $name,
@@ -42,7 +43,8 @@ final class NpcDialogueBuilder{
 		public NpcDialogueTexture $texture,
 		public array $buttons,
 		public ?Closure $on_respond,
-		public ?Closure $on_close
+		public ?Closure $on_close,
+		public ?Closure $on_open
 	){}
 
 	public function setName(string $name) : self{
@@ -126,7 +128,16 @@ final class NpcDialogueBuilder{
 		return $this;
 	}
 
+	/**
+	 * @param (Closure(Player) : void)|null $on_open
+	 * @return self
+	 */
+	public function setOpenListener(?Closure $on_open) : self{
+		$this->on_open = $on_open;
+		return $this;
+	}
+
 	public function build() : NpcDialogue{
-		return new SimpleNpcDialogue($this->name, $this->text, $this->texture, $this->buttons, $this->on_respond, $this->on_close);
+		return new SimpleNpcDialogue($this->name, $this->text, $this->texture, $this->buttons, $this->on_respond, $this->on_close, on_open: $this->on_open);
 	}
 }

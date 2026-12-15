@@ -55,6 +55,41 @@ final class NpcDialogueTest extends TestCase{
 		$this->assertNull(NpcDialogueManager::remove($player));
 	}
 
+	public function testOpenListener() : Generator{
+		$player = (yield $this->golem())->player();
+		$instance = $this->instance($player);
+		$opened = [];
+		$builder = NpcDialogueBuilder::create();
+		foreach(["First", "Second", "Third"] as $name){
+			$builder->setName($name)->setOpenListener(function(Player $recipient) use($player, $name, &$opened) : void{
+				$this->assertSame($player, $recipient);
+				$this->assertSame(1, func_num_args());
+				$opened[] = $name;
+			});
+			NpcDialogueManager::send($player, $builder->build());
+			$id = $instance->getCurrentDialogueInfo()->actor_runtime_id;
+			$expected = $opened;
+			$instance->onDialogueReceive($id + 1);
+			$this->assertSame($expected, $opened);
+			if($name === "Second"){
+				$instance->onDialogueClose($id);
+			}
+			$instance->onDialogueReceive($id);
+			$expected[] = $name;
+			$this->assertSame($expected, $opened);
+			$instance->onDialogueReceive($id);
+			$this->assertSame($expected, $opened);
+			if($name === "Third"){
+				$instance->onDialogueClose($id);
+				$this->assertSame($expected, $opened);
+			}
+		}
+		$this->assertSame(["First", "Second", "Third"], $opened);
+		NpcDialogueManager::remove($player);
+		$instance->onDialogueReceive($id);
+		$this->assertSame(3, count($opened));
+	}
+
 	public function testRequestSettlementAndRelease() : Generator{
 		$player = (yield $this->golem())->player();
 		$instance = $this->instance($player);

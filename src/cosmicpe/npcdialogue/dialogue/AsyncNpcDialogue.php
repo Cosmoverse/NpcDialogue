@@ -35,6 +35,9 @@ final class AsyncNpcDialogue implements NpcDialogue{
 		private ?Closure $reject
 	){}
 
+	public function onPlayerOpen(Player $player) : void{
+	}
+
 	public function onPlayerRespond(Player $player, int $button) : void{
 		$resolve = $this->resolve ?? throw new RuntimeException("Duplicate resolution");
 		$this->resolve = null;

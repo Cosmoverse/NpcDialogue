@@ -19,6 +19,7 @@ final class SimpleNpcDialogue implements NpcDialogue{
 	 * @param (Closure(Player) : void)|null $on_close
 	 * @param (Closure(Player, int) : void)|null $on_response_invalid
 	 * @param (Closure(Player) : void)|null $on_disconnect
+	 * @param (Closure(Player) : void)|null $on_open
 	 */
 	public function __construct(
 		readonly public string $name,
@@ -28,8 +29,15 @@ final class SimpleNpcDialogue implements NpcDialogue{
 		readonly private ?Closure $on_respond = null,
 		readonly private ?Closure $on_close = null,
 		readonly private ?Closure $on_response_invalid = null,
-		readonly private ?Closure $on_disconnect = null
+		readonly private ?Closure $on_disconnect = null,
+		readonly private ?Closure $on_open = null
 	){}
+
+	public function onPlayerOpen(Player $player) : void{
+		if($this->on_open !== null){
+			($this->on_open)($player);
+		}
+	}
 
 	public function onPlayerRespond(Player $player, int $button) : void{
 		$this->buttons[$button]->onClick($player);
