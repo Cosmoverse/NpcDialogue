@@ -31,13 +31,14 @@ final class AsyncNpcDialogue implements NpcDialogue{
 		readonly public NpcDialogueTexture $texture,
 		readonly public array $buttons,
 		readonly public array $button_mapping,
-		public Closure $resolve,
-		public Closure $reject
+		private ?Closure $resolve,
+		private ?Closure $reject
 	){}
 
 	public function onPlayerRespond(Player $player, int $button) : void{
-		$resolve = $this->resolve;
-		$this->resolve = static fn($_) => throw new RuntimeException("Duplicate resolution");
+		$resolve = $this->resolve ?? throw new RuntimeException("Duplicate resolution");
+		$this->resolve = null;
+		$this->reject = null;
 		$this->buttons[$button]->onClick($player);
 		$resolve($this->button_mapping[$button]);
 	}
@@ -56,7 +57,10 @@ final class AsyncNpcDialogue implements NpcDialogue{
 
 	private function reject(NpcDialogueException $exception) : void{
 		$reject = $this->reject;
-		$this->reject = static fn($e) => throw new RuntimeException("Duplicate resolution", previous: $e);
-		$reject($exception);
+		$this->resolve = null;
+		$this->reject = null;
+		if($reject !== null){
+			$reject($exception);
+		}
 	}
 }
