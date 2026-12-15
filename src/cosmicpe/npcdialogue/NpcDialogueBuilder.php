@@ -27,27 +27,31 @@ use function is_int;
 final class NpcDialogueBuilder{
 
 	public static function create() : self{
-		return new self("Default name", "Default text", new DefaultNpcDialogueTexture(DefaultNpcDialogueTexture::TEXTURE_NPC_10), [], null, null, null);
+		return new self();
 	}
+
+	public NpcDialogueTexture $texture;
 
 	/**
 	 * @param string $name
 	 * @param string $text
-	 * @param NpcDialogueTexture $texture
+	 * @param NpcDialogueTexture|null $texture
 	 * @param list<NpcDialogueButton> $buttons
 	 * @param (Closure(Player, int) : void)|null $on_respond
 	 * @param (Closure(Player) : void)|null $on_close
 	 * @param (Closure(Player) : void)|null $on_open
 	 */
-	private function __construct(
-		public string $name,
-		public string $text,
-		public NpcDialogueTexture $texture,
-		public array $buttons,
-		public ?Closure $on_respond,
-		public ?Closure $on_close,
-		public ?Closure $on_open
-	){}
+	public function __construct(
+		public string $name = "Default name",
+		public string $text = "Default text",
+		?NpcDialogueTexture $texture = null,
+		public array $buttons = [],
+		public ?Closure $on_respond = null,
+		public ?Closure $on_close = null,
+		public ?Closure $on_open = null
+	){
+		$this->texture = $texture ?? new DefaultNpcDialogueTexture(DefaultNpcDialogueTexture::TEXTURE_NPC_10);
+	}
 
 	public function setName(string $name) : self{
 		$this->name = $name;
