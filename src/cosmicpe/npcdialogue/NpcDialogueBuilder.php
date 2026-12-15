@@ -14,8 +14,12 @@ use cosmicpe\npcdialogue\dialogue\texture\EntityNpcDialogueTexture;
 use cosmicpe\npcdialogue\dialogue\texture\NpcDialogueTexture;
 use cosmicpe\npcdialogue\dialogue\texture\NpcDialogueTextureOffset;
 use cosmicpe\npcdialogue\dialogue\texture\PlayerNpcDialogueTexture;
+use pocketmine\entity\Entity;
+use pocketmine\entity\Human;
 use pocketmine\entity\Skin;
+use pocketmine\item\Item;
 use pocketmine\network\mcpe\protocol\types\entity\EntityIds;
+use pocketmine\network\mcpe\protocol\types\entity\EntityMetadataCollection;
 use pocketmine\player\Player;
 
 final class NpcDialogueBuilder{
@@ -65,15 +69,19 @@ final class NpcDialogueBuilder{
 	}
 
 	/**
-	 * @param EntityIds::*|string $entity_id
+	 * @param Entity|EntityIds::*|string $entity
 	 * @return self
 	 */
-	public function setEntityNpcTexture(string $entity_id) : self{
-		return $this->setTexture(new EntityNpcDialogueTexture($entity_id));
+	public function setEntityNpcTexture(Entity|string $entity, ?NpcDialogueTextureOffset $picker_offset = null, ?NpcDialogueTextureOffset $portrait_offset = null) : self{
+		return $this->setTexture(match(true){
+			$entity instanceof Human => PlayerNpcDialogueTexture::snapshot($entity, $picker_offset, $portrait_offset),
+			$entity instanceof Entity => EntityNpcDialogueTexture::snapshot($entity, $picker_offset, $portrait_offset),
+			default => new EntityNpcDialogueTexture($entity, $picker_offset, $portrait_offset)
+		});
 	}
 
-	public function setSkinNpcTexture(Skin $skin, ?NpcDialogueTextureOffset $picker_offset = null, ?NpcDialogueTextureOffset $portrait_offset = null) : self{
-		return $this->setTexture(new PlayerNpcDialogueTexture($skin, $picker_offset, $portrait_offset));
+	public function setSkinNpcTexture(Skin $skin, ?NpcDialogueTextureOffset $picker_offset = null, ?NpcDialogueTextureOffset $portrait_offset = null, ?EntityMetadataCollection $metadata = null, ?Item $item = null) : self{
+		return $this->setTexture(new PlayerNpcDialogueTexture($skin, $picker_offset, $portrait_offset, $metadata, $item));
 	}
 
 	/**

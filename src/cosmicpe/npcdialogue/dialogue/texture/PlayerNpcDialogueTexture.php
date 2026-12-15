@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace cosmicpe\npcdialogue\dialogue\texture;
 
 use Generator;
+use pocketmine\entity\Human;
 use pocketmine\entity\Skin;
+use pocketmine\item\Item;
+use pocketmine\item\VanillaItems;
 use pocketmine\math\Vector3;
 use pocketmine\network\mcpe\convert\TypeConverter;
 use pocketmine\network\mcpe\protocol\AddPlayerPacket;
@@ -18,7 +21,6 @@ use pocketmine\network\mcpe\protocol\types\entity\EntityMetadataCollection;
 use pocketmine\network\mcpe\protocol\types\entity\EntityMetadataProperties;
 use pocketmine\network\mcpe\protocol\types\entity\PropertySyncData;
 use pocketmine\network\mcpe\protocol\types\GameMode;
-use pocketmine\network\mcpe\protocol\types\inventory\ItemStack;
 use pocketmine\network\mcpe\protocol\types\inventory\ItemStackWrapper;
 use pocketmine\network\mcpe\protocol\types\PlayerListEntry;
 use pocketmine\network\mcpe\protocol\types\skin\SkinData;
@@ -29,17 +31,27 @@ use const JSON_THROW_ON_ERROR;
 
 final class PlayerNpcDialogueTexture implements NpcDialogueTexture{
 
+	public static function snapshot(Human $entity, ?NpcDialogueTextureOffset $picker_offset = null, ?NpcDialogueTextureOffset $portrait_offset = null) : self{
+		$collection = new EntityMetadataCollection();
+		$collection->setAtomicBatch($entity->getNetworkProperties()->getAll());
+		return new self($entity->getSkin(), $picker_offset, $portrait_offset, $collection, $entity->getInventory()->getItemInHand());
+	}
+
 	readonly public SkinData $skin_data;
 	readonly public string $skin_index;
 	readonly public UuidInterface $uuid;
+	readonly public ?EntityMetadataCollection $metadata;
+	readonly public ?Item $item;
 
-	public function __construct(Skin $skin, ?NpcDialogueTextureOffset $picker_offset = null, ?NpcDialogueTextureOffset $portrait_offset = null){
+	public function __construct(Skin $skin, ?NpcDialogueTextureOffset $picker_offset = null, ?NpcDialogueTextureOffset $portrait_offset = null, ?EntityMetadataCollection $metadata = null, ?Item $item = null){
 		$this->uuid = Uuid::uuid4();
 		$this->skin_data = TypeConverter::getInstance()->getSkinAdapter()->toSkinData($skin);
 		$this->skin_index = json_encode([
 			"picker_offsets" => $picker_offset ?? NpcDialogueTextureOffset::defaultPicker(),
 			"portrait_offsets" => $portrait_offset ?? NpcDialogueTextureOffset::defaultPlayerPortrait()
 		], JSON_THROW_ON_ERROR);
+		$this->metadata = $metadata;
+		$this->item = $item;
 	}
 
 	public function apply(int $entity_runtime_id, EntityMetadataCollection $metadata, Vector3 $pos) : Generator{
@@ -48,6 +60,9 @@ final class PlayerNpcDialogueTexture implements NpcDialogueTexture{
 		]);
 
 		$metadata->setString(EntityMetadataProperties::NPC_SKIN_INDEX, $this->skin_index);
+		if($this->metadata !== null){
+			$metadata->setAtomicBatch($this->metadata->getAll());
+		}
 		yield AddPlayerPacket::create(
 			$this->uuid,
 			"",
@@ -58,7 +73,7 @@ final class PlayerNpcDialogueTexture implements NpcDialogueTexture{
 			0.0,
 			0.0,
 			0.0,
-			ItemStackWrapper::legacy(ItemStack::null()),
+			ItemStackWrapper::legacy(TypeConverter::getInstance()->coreItemStackToNet($this->item ?? VanillaItems::AIR())),
 			GameMode::SURVIVAL,
 			$metadata->getAll(),
 			new PropertySyncData([], []),
