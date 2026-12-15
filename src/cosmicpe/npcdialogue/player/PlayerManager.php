@@ -129,12 +129,12 @@ final class PlayerManager{
 
 			$new_targets = array_diff_key($targets, $remove);
 			if(count($new_targets) > 0){
-				$processing = false;
+				$processing = true;
 				NetworkBroadcastUtils::broadcastPackets(array_map(
 					static fn(NetworkSession $session) : Player => $session->getPlayer() ?? throw new RuntimeException("Expected connected player"),
 					$new_targets
 				), $packets);
-				$processing = true;
+				$processing = false;
 			}
 		}, EventPriority::MONITOR, $plugin);
 	}
