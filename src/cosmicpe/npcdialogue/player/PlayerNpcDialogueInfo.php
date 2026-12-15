@@ -12,9 +12,10 @@ final class PlayerNpcDialogueInfo{
 
 	public const int STATUS_SENT = 0;
 	public const int STATUS_RECEIVED = 1;
-	public const int STATUS_AWAITING_CLOSE_FOR_REUSE = 2;
-	public const int STATUS_AWAITING_CLOSE_FOR_REMOVAL = 3;
-	public const int STATUS_CLOSED = 4;
+	public const int STATUS_RECEIVED_AWAITING_CLOSE_FOR_REUSE = 2;
+	public const int STATUS_AWAITING_CLOSE_FOR_REUSE = 3;
+	public const int STATUS_AWAITING_CLOSE_FOR_REMOVAL = 4;
+	public const int STATUS_CLOSED = 5;
 
 	public static function nextScene() : string{
 		static $i = 0;

@@ -22,6 +22,7 @@ use pocketmine\network\mcpe\protocol\UpdateAbilitiesPacket;
 use pocketmine\permission\DefaultPermissions;
 use pocketmine\player\Player;
 use function array_map;
+use function in_array;
 use function json_encode;
 use const JSON_THROW_ON_ERROR;
 
@@ -48,7 +49,11 @@ final class PlayerInstance{
 
 	public function tick() : bool{
 		$info = $this->current_dialogue;
-		if($info === null || ($info->status !== PlayerNpcDialogueInfo::STATUS_AWAITING_CLOSE_FOR_REMOVAL && $info->status !== PlayerNpcDialogueInfo::STATUS_AWAITING_CLOSE_FOR_REUSE)){
+		if($info === null || !in_array($info->status, [
+			PlayerNpcDialogueInfo::STATUS_AWAITING_CLOSE_FOR_REMOVAL,
+			PlayerNpcDialogueInfo::STATUS_AWAITING_CLOSE_FOR_REUSE,
+			PlayerNpcDialogueInfo::STATUS_RECEIVED_AWAITING_CLOSE_FOR_REUSE
+		], true)){
 			return false;
 		}
 		if(++$info->tick >= 8){
@@ -143,14 +148,22 @@ final class PlayerInstance{
 
 	public function onDialogueReceive(int $id) : void{
 		$info = $this->getCurrentDialogueInfo();
-		if($info !== null && $info->actor_runtime_id === $id && $info->status === PlayerNpcDialogueInfo::STATUS_SENT){
-			$info->status = PlayerNpcDialogueInfo::STATUS_RECEIVED;
+		if($info !== null && $info->actor_runtime_id === $id){
+			$info->status = match($info->status){
+				PlayerNpcDialogueInfo::STATUS_SENT => PlayerNpcDialogueInfo::STATUS_RECEIVED,
+				PlayerNpcDialogueInfo::STATUS_AWAITING_CLOSE_FOR_REUSE => PlayerNpcDialogueInfo::STATUS_RECEIVED_AWAITING_CLOSE_FOR_REUSE,
+				default => $info->status
+			};
 		}
 	}
 
 	public function onDialogueClose(int $id) : void{
 		$info = $this->current_dialogue;
 		if($info === null || $info->actor_runtime_id !== $id){
+			return;
+		}
+		if($info->status === PlayerNpcDialogueInfo::STATUS_RECEIVED_AWAITING_CLOSE_FOR_REUSE){
+			$info->status = PlayerNpcDialogueInfo::STATUS_RECEIVED;
 			return;
 		}
 		if($info->status === PlayerNpcDialogueInfo::STATUS_AWAITING_CLOSE_FOR_REUSE){
@@ -164,11 +177,11 @@ final class PlayerInstance{
 			return;
 		}
 		$info->status = PlayerNpcDialogueInfo::STATUS_CLOSED;
-        if($this->next_dialogue !== null){
-            $this->current_dialogue = $this->next_dialogue;
-            $this->next_dialogue = null;
-            $this->sendDialogueInternal($this->current_dialogue);
-        }
+		if($this->next_dialogue !== null){
+			$this->current_dialogue = $this->next_dialogue;
+			$this->next_dialogue = null;
+			$this->sendDialogueInternal($this->current_dialogue);
+		}
 	}
 
 	public function getCurrentDialogueInfo() : ?PlayerNpcDialogueInfo{
