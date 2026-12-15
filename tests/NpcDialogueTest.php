@@ -139,6 +139,34 @@ final class NpcDialogueTest extends TestCase{
 		}
 	}
 
+	public function testRequestEventsDuringSend() : Generator{
+		$player = (yield $this->golem())->player();
+		$instance = $this->instance($player);
+		foreach([false, true] as $reuse){
+			$old_id = null;
+			$builder = NpcDialogueBuilder::create()->setCloseListener(static function() use($instance, &$old_id) : void{
+				$instance->onDialogueClose($old_id);
+				$info = $instance->getCurrentDialogueInfo();
+				$instance->onDialogueReceive($info->actor_runtime_id);
+				$instance->onDialogueRespond($info->actor_runtime_id, $info->scene, 0);
+				$instance->onDialogueClose($info->actor_runtime_id);
+			});
+			$first = $builder->build();
+			NpcDialogueManager::send($player, $first);
+			$old_id = $instance->getCurrentDialogueInfo()->actor_runtime_id;
+			$instance->onDialogueReceive($old_id);
+			$mapping = new \stdClass();
+			$events = [];
+			Await::f2c(static function() use($player, $reuse, $first, $mapping, &$events) : Generator{
+				$events = yield from (new Traverser(NpcDialogueManager::requestEvents($player, "NPC", "", $reuse ? $first->texture : null, [
+					SimpleNpcDialogueButton::simple("Next")
+				], [$mapping])))->collect();
+			});
+			$this->assertSame([[NpcDialogue::EVENT_OPEN, null], [NpcDialogue::EVENT_RESPONSE, $mapping]], $events);
+			$this->assertNull($instance->getCurrentDialogue());
+		}
+	}
+
 	public function testRequestEventsInterrupt() : Generator{
 		$player = (yield $this->golem())->player();
 		$instance = $this->instance($player);

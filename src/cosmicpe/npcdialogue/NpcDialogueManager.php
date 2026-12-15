@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace cosmicpe\npcdialogue;
 
 use BadMethodCallException;
+use Closure;
 use cosmicpe\npcdialogue\dialogue\NpcDialogue;
 use cosmicpe\npcdialogue\dialogue\NpcDialogueButton;
 use cosmicpe\npcdialogue\dialogue\SimpleNpcDialogue;
@@ -16,10 +17,10 @@ use pocketmine\player\Player;
 use pocketmine\plugin\Plugin;
 use RuntimeException;
 use SOFe\AwaitGenerator\Await;
-use SOFe\AwaitGenerator\Channel;
 use SOFe\AwaitGenerator\Traverser;
 use Throwable;
 use function array_keys;
+use function array_shift;
 use function array_values;
 use function assert;
 use function is_int;
@@ -96,9 +97,11 @@ final class NpcDialogueManager{
 		$button_mapping ??= array_keys($buttons);
 		/** @var list<NpcDialogueButton> $buttons */
 		$buttons = array_values($buttons);
-		$channel = new Channel();
+		// traverser advances to next await before consumer handles current event
+		$queue = [];
+		$receiver = null;
 		$finished = false;
-		$relay = static function(Player $player, int $id, mixed $data) use($buttons, $button_mapping, &$channel, &$finished) : void{
+		$relay = static function(Player $player, int $id, mixed $data) use($buttons, $button_mapping, &$queue, &$receiver, &$finished) : void{
 			if($finished){
 				return;
 			}
@@ -114,22 +117,30 @@ final class NpcDialogueManager{
 				$data = "Player disconnected";
 			}
 			$event = [$id, $data];
-			if($channel !== null && !$channel->trySend($event)){
-				$channel->sendWithoutWait($event);
+			if($receiver !== null){
+				$resolve = $receiver;
+				$receiver = null;
+				$resolve($event);
+			}elseif($queue !== null){
+				$queue[] = $event;
 			}
 		};
 		try{
 			$instance->sendDialogue(new SimpleNpcDialogue($name, $text, $texture, $buttons, $relay));
 			do{
-				$event = yield from $channel->receive();
+				$event = yield from Await::promise(static function(Closure $resolve) use(&$queue, &$receiver) : void{
+					if($queue === []){
+						$receiver = $resolve;
+					}else{
+						$resolve(array_shift($queue));
+					}
+				});
 				yield $event => Traverser::VALUE;
 			}while($event[0] === NpcDialogue::EVENT_OPEN);
 		}finally{
 			$finished = true;
-			// release buffered senders when consumer stops early
-			while($channel->tryReceiveOr(null) !== null){
-			}
-			$channel = null;
+			$receiver = null;
+			$queue = null;
 		}
 	}
 

@@ -44,7 +44,7 @@ jobs:
           cp -R src/. tests/fixture/src/. "$fixture/src/"
           cp tests/*Test.php "$fixture/tests/"
           mkdir -p "$RUNNER_TEMP/await-generator"
-          composer require --working-dir="$RUNNER_TEMP/await-generator" 'sof3/await-generator:^3.0.0' --no-interaction --no-progress --no-scripts --no-plugins
+          composer require --working-dir="$RUNNER_TEMP/await-generator" 'sof3/await-generator:^3.5.0' --no-interaction --no-progress --no-scripts --no-plugins
           cp -R "$RUNNER_TEMP/await-generator/vendor/sof3/await-generator/await-generator/src/." "$fixture/vendor/"
 
       - name: Run Golem tests
