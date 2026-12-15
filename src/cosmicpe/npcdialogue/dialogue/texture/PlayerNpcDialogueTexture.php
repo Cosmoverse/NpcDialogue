@@ -31,27 +31,34 @@ use const JSON_THROW_ON_ERROR;
 
 final class PlayerNpcDialogueTexture implements NpcDialogueTexture{
 
-	public static function snapshot(Human $entity, ?NpcDialogueTextureOffset $picker_offset = null, ?NpcDialogueTextureOffset $portrait_offset = null) : self{
+	public static function snapshot(Human $entity, ?NpcDialogueTextureOffset $picker_offset = null, ?NpcDialogueTextureOffset $portrait_offset = null, ?EntityMetadataCollection $metadata = null, float $yaw = 0.0, float $pitch = 0.0) : self{
 		$collection = new EntityMetadataCollection();
 		$collection->setAtomicBatch($entity->getNetworkProperties()->getAll());
-		return new self($entity->getSkin(), $picker_offset, $portrait_offset, $collection, $entity->getInventory()->getItemInHand());
+		if($metadata !== null){
+			$collection->setAtomicBatch($metadata->getAll());
+		}
+		return new self($entity->getSkin(), $picker_offset, $portrait_offset, $collection, $entity->getInventory()->getItemInHand(), $yaw, $pitch);
 	}
 
 	readonly public SkinData $skin_data;
 	readonly public string $skin_index;
 	readonly public UuidInterface $uuid;
-	readonly public ?EntityMetadataCollection $metadata;
-	readonly public ?Item $item;
 
-	public function __construct(Skin $skin, ?NpcDialogueTextureOffset $picker_offset = null, ?NpcDialogueTextureOffset $portrait_offset = null, ?EntityMetadataCollection $metadata = null, ?Item $item = null){
+	public function __construct(
+		Skin $skin,
+		?NpcDialogueTextureOffset $picker_offset = null,
+		?NpcDialogueTextureOffset $portrait_offset = null,
+		readonly public ?EntityMetadataCollection $metadata = null,
+		readonly public ?Item $item = null,
+		readonly public float $yaw = 0.0,
+		readonly public float $pitch = 0.0,
+	){
 		$this->uuid = Uuid::uuid4();
 		$this->skin_data = TypeConverter::getInstance()->getSkinAdapter()->toSkinData($skin);
 		$this->skin_index = json_encode([
 			"picker_offsets" => $picker_offset ?? NpcDialogueTextureOffset::defaultPicker(),
 			"portrait_offsets" => $portrait_offset ?? NpcDialogueTextureOffset::defaultPlayerPortrait()
 		], JSON_THROW_ON_ERROR);
-		$this->metadata = $metadata;
-		$this->item = $item;
 	}
 
 	public function apply(int $entity_runtime_id, EntityMetadataCollection $metadata, Vector3 $pos) : Generator{
@@ -70,9 +77,9 @@ final class PlayerNpcDialogueTexture implements NpcDialogueTexture{
 			"",
 			$pos,
 			null,
-			0.0,
-			0.0,
-			0.0,
+			$this->pitch,
+			$this->yaw,
+			$this->yaw,
 			ItemStackWrapper::legacy(TypeConverter::getInstance()->coreItemStackToNet($this->item ?? VanillaItems::AIR())),
 			GameMode::SURVIVAL,
 			$metadata->getAll(),

@@ -18,26 +18,32 @@ use const JSON_THROW_ON_ERROR;
 
 final class EntityNpcDialogueTexture implements NpcDialogueTexture{
 
-	public static function snapshot(Entity $entity, ?NpcDialogueTextureOffset $picker_offset = null, ?NpcDialogueTextureOffset $portrait_offset = null) : self{
+	public static function snapshot(Entity $entity, ?NpcDialogueTextureOffset $picker_offset = null, ?NpcDialogueTextureOffset $portrait_offset = null, ?EntityMetadataCollection $metadata = null, float $yaw = 0.0, float $pitch = 0.0) : self{
 		$collection = new EntityMetadataCollection();
 		$collection->setAtomicBatch($entity->getNetworkProperties()->getAll());
-		return new self($entity::getNetworkTypeId(), $picker_offset, $portrait_offset, $collection);
+		if($metadata !== null){
+			$collection->setAtomicBatch($metadata->getAll());
+		}
+		return new self($entity::getNetworkTypeId(), $picker_offset, $portrait_offset, $collection, $yaw, $pitch);
 	}
 
 	readonly public string $skin_index;
 
 	/**
-	 * @param EntitycIds::*|string $entity_network_id
+	 * @param string $entity_network_id
 	 * @param NpcDialogueTextureOffset|null $picker_offset
 	 * @param NpcDialogueTextureOffset|null $portrait_offset
 	 * @param EntityMetadataCollection|null $metadata
-	 * @throws JsonException
+	 * @param float $yaw
+	 * @param float $pitch
 	 */
 	public function __construct(
 		readonly public string $entity_network_id,
 		readonly public ?NpcDialogueTextureOffset $picker_offset = null,
 		readonly public ?NpcDialogueTextureOffset $portrait_offset = null,
-		readonly public ?EntityMetadataCollection $metadata = null
+		readonly public ?EntityMetadataCollection $metadata = null,
+		readonly public float $yaw = 0.0,
+		readonly public float $pitch = 0.0,
 	){
 		$this->skin_index = json_encode([
 			"picker_offsets" => $picker_offset ?? NpcDialogueTextureOffset::defaultPicker(),
@@ -57,10 +63,10 @@ final class EntityNpcDialogueTexture implements NpcDialogueTexture{
 			$this->entity_network_id,
 			$pos,
 			null,
-			0.0,
-			0.0,
-			0.0,
-			0.0,
+			$this->pitch,
+			$this->yaw,
+			$this->yaw,
+			$this->yaw,
 			[],
 			$metadata->getAll(),
 			new PropertySyncData([], []),

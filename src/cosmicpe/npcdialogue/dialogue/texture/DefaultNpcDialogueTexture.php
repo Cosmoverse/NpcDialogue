@@ -75,10 +75,23 @@ final class DefaultNpcDialogueTexture implements NpcDialogueTexture{
 
 	readonly private EntityNpcDialogueTexture $inner;
 
+	/**
+	 * @param self::TEXTURE_*|int $texture
+	 * @param NpcDialogueTextureOffset|null $picker_offset
+	 * @param NpcDialogueTextureOffset|null $portrait_offset
+	 * @param EntityMetadataCollection|null $metadata
+	 * @param float $yaw
+	 * @param float $pitch
+	 */
 	public function __construct(
-		readonly private int $texture
+		readonly public int $texture,
+		?NpcDialogueTextureOffset $picker_offset = null,
+		?NpcDialogueTextureOffset $portrait_offset = null,
+		?EntityMetadataCollection $metadata = null,
+		float $yaw = 0.0,
+		float $pitch = 0.0,
 	){
-		$this->inner = new EntityNpcDialogueTexture(EntityIds::NPC);
+		$this->inner = new EntityNpcDialogueTexture(EntityIds::NPC, $picker_offset, $portrait_offset, $metadata, $yaw, $pitch);
 	}
 
 	public function apply(int $entity_runtime_id, EntityMetadataCollection $metadata, Vector3 $pos) : Generator{

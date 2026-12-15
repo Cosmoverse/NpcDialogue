@@ -62,26 +62,31 @@ final class NpcDialogueBuilder{
 
 	/**
 	 * @param DefaultNpcDialogueTexture::TEXTURE_* $id
+	 * @param NpcDialogueTextureOffset|null $picker_offset
+	 * @param NpcDialogueTextureOffset|null $portrait_offset
+	 * @param EntityMetadataCollection|null $metadata
+	 * @param float $yaw
+	 * @param float $pitch
 	 * @return self
 	 */
-	public function setDefaultNpcTexture(int $id) : self{
-		return $this->setTexture(new DefaultNpcDialogueTexture($id));
+	public function setDefaultNpcTexture(int $id, ?NpcDialogueTextureOffset $picker_offset = null, ?NpcDialogueTextureOffset $portrait_offset = null, ?EntityMetadataCollection $metadata = null, float $yaw = 0.0, float $pitch = 0.0) : self{
+		return $this->setTexture(new DefaultNpcDialogueTexture($id, $picker_offset, $portrait_offset, $metadata, $yaw, $pitch));
 	}
 
 	/**
 	 * @param Entity|EntityIds::*|string $entity
 	 * @return self
 	 */
-	public function setEntityNpcTexture(Entity|string $entity, ?NpcDialogueTextureOffset $picker_offset = null, ?NpcDialogueTextureOffset $portrait_offset = null) : self{
+	public function setEntityNpcTexture(Entity|string $entity, ?NpcDialogueTextureOffset $picker_offset = null, ?NpcDialogueTextureOffset $portrait_offset = null, ?EntityMetadataCollection $metadata = null, float $yaw = 0.0, float $pitch = 0.0) : self{
 		return $this->setTexture(match(true){
-			$entity instanceof Human => PlayerNpcDialogueTexture::snapshot($entity, $picker_offset, $portrait_offset),
-			$entity instanceof Entity => EntityNpcDialogueTexture::snapshot($entity, $picker_offset, $portrait_offset),
-			default => new EntityNpcDialogueTexture($entity, $picker_offset, $portrait_offset)
+			$entity instanceof Human => PlayerNpcDialogueTexture::snapshot($entity, $picker_offset, $portrait_offset, $metadata, $yaw, $pitch),
+			$entity instanceof Entity => EntityNpcDialogueTexture::snapshot($entity, $picker_offset, $portrait_offset, $metadata, $yaw, $pitch),
+			default => new EntityNpcDialogueTexture($entity, $picker_offset, $portrait_offset, $metadata, $yaw, $pitch)
 		});
 	}
 
-	public function setSkinNpcTexture(Skin $skin, ?NpcDialogueTextureOffset $picker_offset = null, ?NpcDialogueTextureOffset $portrait_offset = null, ?EntityMetadataCollection $metadata = null, ?Item $item = null) : self{
-		return $this->setTexture(new PlayerNpcDialogueTexture($skin, $picker_offset, $portrait_offset, $metadata, $item));
+	public function setSkinNpcTexture(Skin $skin, ?NpcDialogueTextureOffset $picker_offset = null, ?NpcDialogueTextureOffset $portrait_offset = null, ?EntityMetadataCollection $metadata = null, ?Item $item = null, float $yaw = 0.0, float $pitch = 0.0) : self{
+		return $this->setTexture(new PlayerNpcDialogueTexture($skin, $picker_offset, $portrait_offset, $metadata, $item, $yaw, $pitch));
 	}
 
 	/**
