@@ -55,7 +55,7 @@ $plugin->getScheduler()->scheduleDelayedTask(new ClosureTask(function() use($pla
 ```
 
 ## Examples
-### Building a dialogue with portrait of some entity
+### Build a dialogue with portrait of some entity
 A registered entity's identifier may be supplied to `NpcDialogueBuilder::setEntityNpcTexture()`. Resource pack entities
 are supported as well.
 ```php
@@ -90,7 +90,7 @@ $entity->flagForDespawn();
 ```
 ![img.png](resources-readme/example-5.png)
 
-### Building a dialogue with portrait of some player
+### Build a dialogue with portrait of some player
 A player skin (a `Skin` object) may be supplied to `NpcDialogueBuilder::setSkinNpcTexture()`.
 ```php
 use cosmicpe\npcdialogue\NpcDialogueBuilder;
@@ -118,3 +118,93 @@ NpcDialogueManager::send($player, NpcDialogueBuilder::create()
 ->build());
 ```
 ![img.png](resources-readme/example-4.png)
+
+Supplying a `Human` entity to `setEntityNpcTexture()` copies their skin, entity metadata, and held item.
+
+### Display an item in a player portrait
+You may make a player portrait weild an item - supply an `item` argument to skin NPC texture:
+```php
+use cosmicpe\npcdialogue\NpcDialogueBuilder;
+use cosmicpe\npcdialogue\NpcDialogueManager;
+use pocketmine\item\VanillaItems;
+
+NpcDialogueManager::send($player, NpcDialogueBuilder::create()
+	->setSkinNpcTexture($player->getSkin(), item: VanillaItems::GOLD_SWORD())
+	->setName("Weaponsmith")
+	->setText("Looking for a sword to take on the Ender Dragon?")
+	->addSimpleButton("Show me your weapons")
+->build());
+```
+![img.png](resources-readme/example-6.png)
+
+### Customize entity portrait
+Entity metadata may be supplied to `setEntityNpcTexture()` to customise appearance of an entity. E.g., bestiary can
+display a charged creeper alongside information about it:
+```php
+use cosmicpe\npcdialogue\NpcDialogueBuilder;
+use cosmicpe\npcdialogue\NpcDialogueManager;
+use pocketmine\network\mcpe\protocol\types\entity\EntityIds;
+use pocketmine\network\mcpe\protocol\types\entity\EntityMetadataCollection;
+use pocketmine\network\mcpe\protocol\types\entity\EntityMetadataFlags;
+
+$metadata = new EntityMetadataCollection();
+$metadata->setGenericFlag(EntityMetadataFlags::POWERED, true);
+NpcDialogueManager::send($player, NpcDialogueBuilder::create()
+	->setEntityNpcTexture(EntityIds::CREEPER, metadata: $metadata)
+	->setName("Charged Creeper")
+	->setText("A creeper struck by lightning. Its explosion is considerably more powerful!")
+->build());
+```
+![img.png](resources-readme/example-7.webp)
+
+### Send consecutive dialogues
+If consecutive dialogues use the same texture instance, NpcDialogue can reuse the portrait without despawning and
+respawning the client-side entity. This is particularly useful for quests and conversations with multiple pages.
+```php
+use cosmicpe\npcdialogue\NpcDialogueBuilder;
+use cosmicpe\npcdialogue\NpcDialogueManager;
+use cosmicpe\npcdialogue\dialogue\texture\DefaultNpcDialogueTexture;
+
+$texture = new DefaultNpcDialogueTexture(DefaultNpcDialogueTexture::TEXTURE_AGRICULTURE_1);
+$next = NpcDialogueBuilder::create()
+	->setTexture($texture)
+	->setName("Farmer")
+	->setText("Bring me 10 carrots and I'll reward you for your efforts.")
+	->addSimpleButton("Understood")
+->build();
+
+NpcDialogueManager::send($player, NpcDialogueBuilder::create()
+	->setTexture($texture)
+	->setName("Farmer")
+	->setText("I could use some help around the farm. Got a minute?")
+	->addSimpleButton("What do you need?", fn($player) => NpcDialogueManager::send($player, $next))
+	->addSimpleButton("Maybe later")
+->build());
+```
+![img.png](resources-readme/example-8.webp)
+
+You can pick from 60 [built-in NPC appearances](src/cosmicpe/npcdialogue/dialogue/texture/DefaultNpcDialogueTexture.php).
+The list includes farmers, merchants, teachers, and scientists.
+
+### Integrate with await-generator
+NpcDialogue has an await-generator friendly `request()` that waits until a player responds to a dialogue. You may even
+map buttons to values of your choice instead of having to work with button indices. E.g., a travel guide can return the
+player's chosen destination directly:
+```php
+use cosmicpe\npcdialogue\NpcDialogueException;
+use cosmicpe\npcdialogue\NpcDialogueManager;
+use cosmicpe\npcdialogue\dialogue\SimpleNpcDialogueButton;
+use pocketmine\world\Position;
+
+$spawn = $sender->getWorld()->getSpawnLocation();
+$market = new Position(64, 128, 32, $sender->getWorld());
+try{
+	$destination = yield from NpcDialogueManager::request($player, "Travel Guide", "Where would you like to go?", buttons: [
+		SimpleNpcDialogueButton::simple("Spawn"),
+		SimpleNpcDialogueButton::simple("Market")
+	], button_mapping: [$spawn, $market]);
+	$player->teleport($destination);
+}catch(NpcDialogueException){
+	// dialogue dismissed
+}
+```
