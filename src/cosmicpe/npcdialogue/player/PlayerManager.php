@@ -43,10 +43,10 @@ final class PlayerManager{
 			$this->players[$player->getId()] = new PlayerInstance($this, $player, new PrefixedLogger($plugin->getLogger(), $player->getName()));
 		}, EventPriority::MONITOR, $plugin);
 		$manager->registerEvent(PlayerQuitEvent::class, function(PlayerQuitEvent $event) : void{
-			if(isset($this->players[$id = $event->getPlayer()->getId()])){
-				$this->players[$id]->destroy();
-			}
+			$id = $event->getPlayer()->getId();
+			$instance = $this->players[$id] ?? null;
 			unset($this->players[$id], $this->ticking[$id]);
+			$instance?->destroy();
 		}, EventPriority::MONITOR, $plugin);
 		$plugin->getScheduler()->scheduleRepeatingTask(new ClosureTask(function() : void{
 			foreach($this->ticking as $id){
