@@ -1,0 +1,5 @@
+name: NpcDialogueTest
+main: npcdialogue\test\TestPlugin
+version: 1.0.0
+api: 5.53.0
+load: STARTUP

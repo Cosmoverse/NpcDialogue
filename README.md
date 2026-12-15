@@ -1,4 +1,8 @@
 # NpcDialogue
+
+![CI](https://github.com/Cosmoverse/NpcDialogue/actions/workflows/ci.yaml/badge.svg?branch=master)
+![Coverage](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/Muqsit/73db18108f8f74cb639a5d00a4e2f35c/raw/npcdialogue.json)
+
 NpcDialogue is a PocketMine-MP library for creating NPC dialogues. The library is built for portability, letting developers build dialgoues without spawning (and handling despawning of) any entities whatsoever.
 
 The library requires event handling and therefore a plugin must  call `NpcDialogueManager::register()` on enable.
