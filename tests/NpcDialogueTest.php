@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace npcdialogue\test;
 
+use Closure;
+use cosmicpe\npcdialogue\dialogue\NpcDialogue;
 use cosmicpe\npcdialogue\dialogue\SimpleNpcDialogueButton;
 use cosmicpe\npcdialogue\dialogue\texture\DefaultNpcDialogueTexture;
 use cosmicpe\npcdialogue\NpcDialogueBuilder;
@@ -16,6 +18,7 @@ use pocketmine\permission\DefaultPermissions;
 use pocketmine\player\Player;
 use ReflectionProperty;
 use SOFe\AwaitGenerator\Await;
+use SOFe\AwaitGenerator\Traverser;
 use WeakReference;
 
 final class NpcDialogueTest extends TestCase{
@@ -88,6 +91,96 @@ final class NpcDialogueTest extends TestCase{
 		NpcDialogueManager::remove($player);
 		$instance->onDialogueReceive($id);
 		$this->assertSame(3, count($opened));
+	}
+
+	public function testRequestEvents() : Generator{
+		$player = (yield $this->golem())->player();
+		$instance = $this->instance($player);
+		$events = [];
+		$resume = null;
+		Await::f2c(static function() use($player, &$events, &$resume) : Generator{
+			$traverser = new Traverser(NpcDialogueManager::requestEvents($player, "NPC", "Choose", buttons: [
+				"accept" => SimpleNpcDialogueButton::simple("Accept")
+			]));
+			while(yield from $traverser->next($event)){
+				$events[] = $event;
+				if($event[0] === NpcDialogue::EVENT_OPEN){
+					yield from Await::promise(static function(Closure $resolve) use(&$resume) : void{ $resume = $resolve; });
+				}
+			}
+		});
+		$info = $instance->getCurrentDialogueInfo();
+		$id = $info->actor_runtime_id;
+		$this->assertSame([], $events);
+		$instance->onDialogueReceive($id);
+		$instance->onDialogueReceive($id);
+		$this->assertSame([[NpcDialogue::EVENT_OPEN, null]], $events);
+		$instance->onDialogueRespond($id, $info->scene, 0);
+		$instance->onDialogueClose($id);
+		$this->assertSame([[NpcDialogue::EVENT_OPEN, null]], $events);
+		$resume();
+		$this->assertSame([[NpcDialogue::EVENT_OPEN, null], [NpcDialogue::EVENT_RESPONSE, "accept"]], $events);
+		$this->assertNull($instance->getCurrentDialogue());
+
+		foreach([NpcDialogue::EVENT_CLOSE, NpcDialogue::EVENT_RESPONSE_INVALID] as $terminal){
+			$events = [];
+			Await::f2c(static function() use($player, &$events) : Generator{
+				$events = yield from (new Traverser(NpcDialogueManager::requestEvents($player, "NPC", "Choose")))->collect();
+			});
+			$info = $instance->getCurrentDialogueInfo();
+			$instance->onDialogueReceive($info->actor_runtime_id);
+			if($terminal === NpcDialogue::EVENT_CLOSE){
+				$instance->onDialogueClose($info->actor_runtime_id);
+			}else{
+				$instance->onDialogueRespond($info->actor_runtime_id, $info->scene, 2);
+				$instance->onDialogueClose($info->actor_runtime_id);
+			}
+			$this->assertSame([[NpcDialogue::EVENT_OPEN, null], [$terminal, $terminal === NpcDialogue::EVENT_CLOSE ? null : 2]], $events);
+		}
+	}
+
+	public function testRequestEventsInterrupt() : Generator{
+		$player = (yield $this->golem())->player();
+		$instance = $this->instance($player);
+		$events = new Traverser(NpcDialogueManager::requestEvents($player, "NPC", "Choose", buttons: [SimpleNpcDialogueButton::simple("Accept")]));
+		$opened = [];
+		Await::f2c(static function() use($events, &$opened) : Generator{
+			if(yield from $events->next($event)){
+				$opened[] = $event;
+			}
+		});
+		$info = $instance->getCurrentDialogueInfo();
+		$instance->onDialogueReceive($info->actor_runtime_id);
+		$this->assertSame([[NpcDialogue::EVENT_OPEN, null]], $opened);
+		$instance->onDialogueRespond($info->actor_runtime_id, $info->scene, 0);
+		$instance->onDialogueClose($info->actor_runtime_id);
+		$this->assertNull(yield from $events->interrupt());
+		$this->assertSame(false, yield from $events->next($event));
+		$this->assertNull($instance->getCurrentDialogue());
+	}
+
+	public function testRequestButtonCanReplaceDialogue() : Generator{
+		$player = (yield $this->golem())->player();
+		$instance = $this->instance($player);
+		$next = NpcDialogueBuilder::create()->build();
+		$events = [];
+		Await::f2c(static function() use($player, $next, &$events) : Generator{
+			$events[] = yield from NpcDialogueManager::request($player, "NPC", "Choose", buttons: [
+				"next" => SimpleNpcDialogueButton::simple("Next", static function(Player $player) use($next, &$events) : void{
+					NpcDialogueManager::send($player, $next);
+					$events[] = "clicked";
+				})
+			]);
+		});
+		$info = $instance->getCurrentDialogueInfo();
+		$instance->onDialogueReceive($info->actor_runtime_id);
+		$instance->onDialogueRespond($info->actor_runtime_id, $info->scene, 0);
+		$this->assertSame(["clicked", "next"], $events);
+		$instance->onDialogueClose($info->actor_runtime_id);
+		$this->assertSame($next, $instance->getCurrentDialogue());
+		$info = $instance->getCurrentDialogueInfo();
+		NpcDialogueManager::remove($player);
+		$instance->onDialogueClose($info->actor_runtime_id);
 	}
 
 	public function testRequestSettlementAndRelease() : Generator{

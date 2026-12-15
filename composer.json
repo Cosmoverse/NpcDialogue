@@ -5,8 +5,7 @@
     "license": "GPL-3.0-only",
     "require": {
         "php": "^8.4",
-        "pocketmine/pocketmine-mp": "^5.0.0",
-        "sof3/await-generator": "^3.0.0"
+        "sof3/await-generator": "^3.4.0"
     },
     "autoload": {
         "psr-4": {

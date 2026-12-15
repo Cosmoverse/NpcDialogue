@@ -132,7 +132,7 @@ NpcDialogueManager::send($player, NpcDialogueBuilder::create()
 	->setSkinNpcTexture($player->getSkin(), item: VanillaItems::GOLD_SWORD())
 	->setName("Weaponsmith")
 	->setText("Looking for a sword to take on the Ender Dragon?")
-	->addSimpleButton("Show me your weapons")
+	->addSimpleButton("Yes sirr!")
 ->build());
 ```
 ![img.png](resources-readme/example-6.png)

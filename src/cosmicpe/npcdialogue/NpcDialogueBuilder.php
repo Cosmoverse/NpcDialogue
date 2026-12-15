@@ -138,6 +138,23 @@ final class NpcDialogueBuilder{
 	}
 
 	public function build() : NpcDialogue{
-		return new SimpleNpcDialogue($this->name, $this->text, $this->texture, $this->buttons, $this->on_respond, $this->on_close, on_open: $this->on_open);
+		$buttons = $this->buttons;
+		$on_open = $this->on_open;
+		$on_respond = $this->on_respond;
+		$on_close = $this->on_close;
+		return new SimpleNpcDialogue($this->name, $this->text, $this->texture, $buttons, static function(Player $player, int $id, ?int $data) use($buttons, $on_open, $on_respond, $on_close) : void{
+			switch($id){
+				case NpcDialogue::EVENT_OPEN:
+					$on_open === null || $on_open($player);
+					break;
+				case NpcDialogue::EVENT_RESPONSE:
+					$buttons[$data]->onClick($player);
+					$on_respond === null || $on_respond($player, $data);
+					break;
+				case NpcDialogue::EVENT_CLOSE:
+					$on_close === null || $on_close($player);
+					break;
+			}
+		});
 	}
 }
