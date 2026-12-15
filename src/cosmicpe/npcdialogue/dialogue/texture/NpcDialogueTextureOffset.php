@@ -9,11 +9,13 @@ use JsonSerializable;
 final class NpcDialogueTextureOffset implements JsonSerializable{
 
 	public static function defaultPicker() : self{
-		return new self(0, 0, 0, 0, 0, 0);
+		static $instance = new self(0, 0, 0, 0, 0, 0);
+		return $instance;
 	}
 
 	public static function defaultPortrait() : self{
-		return new self(1, 1, 1, 0, 0, 0);
+		static $instance = new self(1, 1, 1, 0, 0, 0);
+		return $instance;
 	}
 
 	public static function defaultPlayerPortrait() : self{
@@ -23,8 +25,8 @@ final class NpcDialogueTextureOffset implements JsonSerializable{
 		 * @author Tobias Grether ({@link https://github.com/TobiasGrether})
 		 * {@link https://github.com/refteams/libNpcDialogue/commit/521bf630a1e4efc70f8c410a0f51f61950381e62}
 		 */
-		$parent = self::defaultPortrait();
-		return new self($parent->scale_x, $parent->scale_y, $parent->scale_z, $parent->translate_x, -50, $parent->translate_z);
+		static $instance = self::defaultPortrait()->with(translate_y: -50);
+		return $instance;
 	}
 
 	public function __construct(
@@ -35,6 +37,10 @@ final class NpcDialogueTextureOffset implements JsonSerializable{
 		readonly public int|float $translate_y,
 		readonly public int|float $translate_z
 	){}
+
+	public function with(int|float|null $scale_x = null, int|float|null $scale_y = null, int|float|null $scale_z = null, int|float|null $translate_x = null, int|float|null $translate_y = null, int|float|null $translate_z = null) : self{
+		return new self($scale_x ?? $this->scale_x, $scale_y ?? $this->scale_y, $scale_z ?? $this->scale_z, $translate_x ?? $this->translate_x, $translate_y ?? $this->translate_y, $translate_z ?? $this->translate_z);
+	}
 
 	/**
 	 * @return array{scale: array{int|float, int|float, int|float}, translate: array{int|float, int|float, int|float}}
