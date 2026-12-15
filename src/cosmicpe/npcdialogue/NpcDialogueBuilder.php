@@ -91,7 +91,7 @@ final class NpcDialogueBuilder{
 	 * @return self
 	 */
 	public function addSimpleButton(string $name, ?Closure $on_click = null) : self{
-		$this->buttons[] = SimpleNpcDialogueButton::simple($name, $on_click ?? function(Player $player) : void{});
+		$this->buttons[] = SimpleNpcDialogueButton::simple($name, $on_click);
 		return $this;
 	}
 
