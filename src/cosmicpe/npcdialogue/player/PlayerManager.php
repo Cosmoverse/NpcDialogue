@@ -78,9 +78,9 @@ final class PlayerManager{
 			}
 
 			if($packet->requestType === NpcRequestPacket::REQUEST_EXECUTE_ACTION){
-				$instance->onDialogueRespond($packet->sceneName, $packet->actionIndex);
+				$instance->onDialogueRespond($packet->actorRuntimeId, $packet->sceneName, $packet->actionIndex);
 			}elseif($packet->requestType === NpcRequestPacket::REQUEST_EXECUTE_OPENING_COMMANDS){
-				$instance->onDialogueReceive();
+				$instance->onDialogueReceive($packet->actorRuntimeId);
 			}elseif($packet->requestType === NpcRequestPacket::REQUEST_EXECUTE_CLOSING_COMMANDS){
 				$instance->onDialogueClose($packet->actorRuntimeId);
 			}

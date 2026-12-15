@@ -39,18 +39,20 @@ final class PlayerInstance{
 
 	public function destroy() : void{
 		$dialogue = $this->getCurrentDialogue();
-		if($dialogue !== null){
-			$dialogue->onPlayerDisconnect($this->player);
-			$this->removeCurrentDialogue(NpcDialogueException::ERR_PLAYER_DISCONNECTED);
-		}
+		$next = $this->next_dialogue;
+		$this->current_dialogue = null;
+		$this->next_dialogue = null;
+		$dialogue?->onPlayerDisconnect($this->player);
+		$next?->dialogue->onPlayerDisconnect($this->player);
 	}
 
 	public function tick() : bool{
-		if($this->current_dialogue === null || $this->current_dialogue->status === PlayerNpcDialogueInfo::STATUS_CLOSED || $this->current_dialogue->dialogue === NullNpcDialogue::instance()){
+		$info = $this->current_dialogue;
+		if($info === null || ($info->status !== PlayerNpcDialogueInfo::STATUS_AWAITING_CLOSE_FOR_REMOVAL && $info->status !== PlayerNpcDialogueInfo::STATUS_AWAITING_CLOSE_FOR_REUSE)){
 			return false;
 		}
-		if(++$this->current_dialogue->tick >= 8){
-			$this->onDialogueClose($this->current_dialogue->actor_runtime_id);
+		if(++$info->tick >= 8){
+			$this->onDialogueClose($info->actor_runtime_id);
 		}
 		return true;
 	}
@@ -79,16 +81,24 @@ final class PlayerInstance{
 	}
 
 	public function sendDialogue(NpcDialogue $dialogue) : void{
-		if($this->current_dialogue === null || $this->current_dialogue->status === PlayerNpcDialogueInfo::STATUS_CLOSED){
-			$this->removeCurrentDialogue();
-			$this->current_dialogue = new PlayerNpcDialogueInfo(Entity::nextRuntimeId(), $dialogue, PlayerNpcDialogueInfo::STATUS_SENT, 0);
+		$info = $this->current_dialogue;
+		if($info === null || $info->status === PlayerNpcDialogueInfo::STATUS_CLOSED){
+			$this->current_dialogue = new PlayerNpcDialogueInfo(Entity::nextRuntimeId(), $dialogue, PlayerNpcDialogueInfo::nextScene(), PlayerNpcDialogueInfo::STATUS_SENT, 0);
 			$this->sendDialogueInternal($this->current_dialogue);
-		}elseif($this->current_dialogue->dialogue->texture === $dialogue->texture){
-			$this->current_dialogue->dialogue = $dialogue;
-			$this->sendDialogueWindow($this->current_dialogue);
+		}elseif($info->dialogue !== NullNpcDialogue::instance() && $info->dialogue->texture === $dialogue->texture){
+			$previous = $info->dialogue;
+			$info->dialogue = $dialogue;
+			$info->status = PlayerNpcDialogueInfo::STATUS_AWAITING_CLOSE_FOR_REUSE;
+			$info->scene = PlayerNpcDialogueInfo::nextScene();
+			$info->tick = 0;
+			$this->sendDialogueWindow($info);
+			$this->manager->tick($this->player);
+			$previous->onPlayerClose($this->player);
 		}else{
+			$previous = $this->next_dialogue;
+			$this->next_dialogue = new PlayerNpcDialogueInfo(Entity::nextRuntimeId(), $dialogue, PlayerNpcDialogueInfo::nextScene(), PlayerNpcDialogueInfo::STATUS_SENT, 0);
 			$this->removeCurrentDialogue();
-			$this->next_dialogue = new PlayerNpcDialogueInfo($this->current_dialogue->actor_runtime_id, $dialogue, PlayerNpcDialogueInfo::STATUS_SENT, 0);
+			$previous?->dialogue->onPlayerClose($this->player);
 		}
 	}
 
@@ -115,7 +125,7 @@ final class PlayerInstance{
 			$info->actor_runtime_id,
 			NpcDialoguePacket::ACTION_OPEN,
 			$info->dialogue->text,
-			(string) $info->actor_runtime_id,
+			$info->scene,
 			$info->dialogue->name,
 			json_encode(array_map(static fn(NpcDialogueButton $button) : array => [
 				"button_name" => $button->name,
@@ -131,24 +141,34 @@ final class PlayerInstance{
 		}
 	}
 
-	public function onDialogueReceive() : void{
-		if($this->current_dialogue !== null && $this->current_dialogue->dialogue !== NullNpcDialogue::instance()){
-			$this->current_dialogue->status = PlayerNpcDialogueInfo::STATUS_RECEIVED;
+	public function onDialogueReceive(int $id) : void{
+		$info = $this->getCurrentDialogueInfo();
+		if($info !== null && $info->actor_runtime_id === $id && $info->status === PlayerNpcDialogueInfo::STATUS_SENT){
+			$info->status = PlayerNpcDialogueInfo::STATUS_RECEIVED;
 		}
 	}
 
 	public function onDialogueClose(int $id) : void{
-		if($this->current_dialogue === null || $this->current_dialogue->actor_runtime_id !== $id || $this->current_dialogue->dialogue === NullNpcDialogue::instance()){
+		$info = $this->current_dialogue;
+		if($info === null || $info->actor_runtime_id !== $id){
 			return;
 		}
-		$this->current_dialogue->status = PlayerNpcDialogueInfo::STATUS_CLOSED;
-		if($this->next_dialogue !== null){
-			$this->current_dialogue = $this->next_dialogue;
-			$this->next_dialogue = null;
-			$this->sendDialogueInternal($this->current_dialogue);
-		}else{
+		if($info->status === PlayerNpcDialogueInfo::STATUS_AWAITING_CLOSE_FOR_REUSE){
+			$info->status = PlayerNpcDialogueInfo::STATUS_SENT;
+			return;
+		}
+		if($info->status === PlayerNpcDialogueInfo::STATUS_RECEIVED){
 			$this->removeCurrentDialogue();
 		}
+		if($info->status !== PlayerNpcDialogueInfo::STATUS_AWAITING_CLOSE_FOR_REMOVAL){
+			return;
+		}
+		$info->status = PlayerNpcDialogueInfo::STATUS_CLOSED;
+        if($this->next_dialogue !== null){
+            $this->current_dialogue = $this->next_dialogue;
+            $this->next_dialogue = null;
+            $this->sendDialogueInternal($this->current_dialogue);
+        }
 	}
 
 	public function getCurrentDialogueInfo() : ?PlayerNpcDialogueInfo{
@@ -160,19 +180,19 @@ final class PlayerInstance{
 		return $this->getCurrentDialogueInfo()?->dialogue;
 	}
 
-	public function onDialogueRespond(string $scene_name, int $index) : void{
+	public function onDialogueRespond(int $id, string $scene, int $index) : void{
 		$info = $this->getCurrentDialogueInfo();
-		if($info === null || (int) $scene_name !== $info->actor_runtime_id){
+		if($info === null || $info->actor_runtime_id !== $id || $info->scene !== $scene || $info->status !== PlayerNpcDialogueInfo::STATUS_RECEIVED){
 			return;
 		}
 		$dialogue = $info->dialogue;
-		if(isset($dialogue->buttons[$index])){
-			$dialogue->onPlayerRespond($this->player, $index);
-		}else{
-			$dialogue->onPlayerRespondInvalid($this->player, $index);
+		if(!isset($dialogue->buttons[$index])){
 			$this->removeCurrentDialogue(NpcDialogueException::ERR_PLAYER_RESPONSE_INVALID);
+			$dialogue->onPlayerRespondInvalid($this->player, $index);
+			return;
 		}
-		if($this->getCurrentDialogue() === $dialogue){
+		$dialogue->onPlayerRespond($this->player, $index);
+		if($this->getCurrentDialogue() === $dialogue && $info->scene === $scene){
 			$this->removeCurrentDialogue();
 		}
 	}
@@ -182,7 +202,8 @@ final class PlayerInstance{
 	 * @return PlayerNpcDialogueInfo|null
 	 */
 	public function removeCurrentDialogue(int $reason = NpcDialogueException::ERR_PLAYER_CLOSED) : ?PlayerNpcDialogueInfo{
-		if($this->current_dialogue === null || $this->current_dialogue->dialogue === NullNpcDialogue::instance()){
+		$info = $this->getCurrentDialogueInfo();
+		if($info === null){
 			return null;
 		}
 
@@ -190,13 +211,15 @@ final class PlayerInstance{
 		$current_dialogue = $this->current_dialogue;
 		$dialogue = $current_dialogue->dialogue;
 		$current_dialogue->dialogue = NullNpcDialogue::instance();
-		if($reason === NpcDialogueException::ERR_PLAYER_CLOSED){
-			$dialogue->onPlayerClose($this->player);
-		}
+		$current_dialogue->status = PlayerNpcDialogueInfo::STATUS_AWAITING_CLOSE_FOR_REMOVAL;
+		$current_dialogue->tick = 0;
 		$session = $this->player->getNetworkSession();
 		$session->sendDataPacket(NpcDialoguePacket::create($current_dialogue->actor_runtime_id, NpcDialoguePacket::ACTION_CLOSE, "", "", "", ""));
 		$session->sendDataPacket(RemoveActorPacket::create($current_dialogue->actor_runtime_id));
 		$this->manager->tick($this->player);
+		if($reason === NpcDialogueException::ERR_PLAYER_CLOSED){
+			$dialogue->onPlayerClose($this->player);
+		}
 		return $current_dialogue;
 	}
 }
