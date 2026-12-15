@@ -21,6 +21,8 @@ use SOFe\AwaitGenerator\Traverser;
 use Throwable;
 use function array_keys;
 use function array_values;
+use function assert;
+use function is_int;
 
 final class NpcDialogueManager{
 
@@ -92,10 +94,11 @@ final class NpcDialogueManager{
 		}
 		$texture ??= new DefaultNpcDialogueTexture(DefaultNpcDialogueTexture::TEXTURE_NPC_10);
 		$button_mapping ??= array_keys($buttons);
+		/** @var list<NpcDialogueButton> $buttons */
 		$buttons = array_values($buttons);
 		$channel = new Channel();
 		$finished = false;
-		$relay = static function(Player $player, int $id, ?int $data) use($buttons, $button_mapping, &$channel, &$finished) : void{
+		$relay = static function(Player $player, int $id, mixed $data) use($buttons, $button_mapping, &$channel, &$finished) : void{
 			if($finished){
 				return;
 			}
@@ -104,6 +107,7 @@ final class NpcDialogueManager{
 			}
 			if($id === NpcDialogue::EVENT_RESPONSE){
 				// button cb can replace dialogue before returning
+				assert(is_int($data));
 				$buttons[$data]->onClick($player);
 				$data = $button_mapping[$data];
 			}elseif($id === NpcDialogue::EVENT_DISCONNECT){

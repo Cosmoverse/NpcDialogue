@@ -21,6 +21,8 @@ use pocketmine\item\Item;
 use pocketmine\network\mcpe\protocol\types\entity\EntityIds;
 use pocketmine\network\mcpe\protocol\types\entity\EntityMetadataCollection;
 use pocketmine\player\Player;
+use function assert;
+use function is_int;
 
 final class NpcDialogueBuilder{
 
@@ -142,12 +144,13 @@ final class NpcDialogueBuilder{
 		$on_open = $this->on_open;
 		$on_respond = $this->on_respond;
 		$on_close = $this->on_close;
-		return new SimpleNpcDialogue($this->name, $this->text, $this->texture, $buttons, static function(Player $player, int $id, ?int $data) use($buttons, $on_open, $on_respond, $on_close) : void{
+		return new SimpleNpcDialogue($this->name, $this->text, $this->texture, $buttons, static function(Player $player, int $id, mixed $data) use($buttons, $on_open, $on_respond, $on_close) : void{
 			switch($id){
 				case NpcDialogue::EVENT_OPEN:
 					$on_open === null || $on_open($player);
 					break;
 				case NpcDialogue::EVENT_RESPONSE:
+					assert(is_int($data));
 					$buttons[$data]->onClick($player);
 					$on_respond === null || $on_respond($player, $data);
 					break;

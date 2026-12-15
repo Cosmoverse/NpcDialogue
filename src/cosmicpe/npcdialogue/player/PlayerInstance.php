@@ -42,8 +42,8 @@ final class PlayerInstance{
 		$next = $this->next_dialogue;
 		$this->current_dialogue = null;
 		$this->next_dialogue = null;
-		$dialogue?->onPlayerDisconnect($this->player);
-		$next?->dialogue->onPlayerDisconnect($this->player);
+		$dialogue?->onEvent($this->player, NpcDialogue::EVENT_DISCONNECT, null);
+		$next?->dialogue->onEvent($this->player, NpcDialogue::EVENT_DISCONNECT, null);
 	}
 
 	public function tick() : bool{
@@ -97,12 +97,12 @@ final class PlayerInstance{
 			$info->tick = 0;
 			$this->sendDialogueWindow($info);
 			$this->manager->tick($this->player);
-			$previous->onPlayerClose($this->player);
+			$previous->onEvent($this->player, NpcDialogue::EVENT_CLOSE, null);
 		}else{
 			$previous = $this->next_dialogue;
 			$this->next_dialogue = new PlayerNpcDialogueInfo(Entity::nextRuntimeId(), $dialogue, PlayerNpcDialogueInfo::nextScene());
 			$this->removeCurrentDialogue();
-			$previous?->dialogue->onPlayerClose($this->player);
+			$previous?->dialogue->onEvent($this->player, NpcDialogue::EVENT_CLOSE, null);
 		}
 	}
 
@@ -155,7 +155,7 @@ final class PlayerInstance{
 			};
 			if($status !== $info->status){
 				$info->status = $status;
-				$info->dialogue->onPlayerOpen($this->player);
+				$info->dialogue->onEvent($this->player, NpcDialogue::EVENT_OPEN, null);
 			}
 		}
 	}
@@ -203,10 +203,10 @@ final class PlayerInstance{
 		$dialogue = $info->dialogue;
 		if(!isset($dialogue->buttons[$index])){
 			$this->removeCurrentDialogue(NpcDialogueException::ERR_PLAYER_RESPONSE_INVALID);
-			$dialogue->onPlayerRespondInvalid($this->player, $index);
+			$dialogue->onEvent($this->player, NpcDialogue::EVENT_RESPONSE_INVALID, $index);
 			return;
 		}
-		$dialogue->onPlayerRespond($this->player, $index);
+		$dialogue->onEvent($this->player, NpcDialogue::EVENT_RESPONSE, $index);
 		if($this->getCurrentDialogue() === $dialogue && $info->scene === $scene){
 			$this->removeCurrentDialogue();
 		}
@@ -232,7 +232,7 @@ final class PlayerInstance{
 		$session->sendDataPacket(RemoveActorPacket::create($info->actor_runtime_id));
 		$this->manager->tick($this->player);
 		if($reason === NpcDialogueException::ERR_PLAYER_CLOSED){
-			$dialogue->onPlayerClose($this->player);
+			$dialogue->onEvent($this->player, NpcDialogue::EVENT_CLOSE, null);
 		}
 		return $dialogue;
 	}
