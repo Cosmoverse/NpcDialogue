@@ -38,7 +38,7 @@ NpcDialogueManager::send($player, NpcDialogueBuilder::create()
 	->addSimpleButton("Who are you?", fn($player) => $player->sendMessage("Don't worry about that!"))
 ->build());
 ```
-![](resources-readme/example-1.png)
+![](resources-readme/example-1.webp)
 
 `NpcDialogueManager::remove($player)` closes an opened dialogue and returns it, or `null` if the player is not viewing a
 dialogue:
