@@ -27,7 +27,6 @@ use const JSON_THROW_ON_ERROR;
 
 final class PlayerInstance{
 
-	private bool $modify_abilities = false;
 	private ?PlayerNpcDialogueInfo $current_dialogue = null;
 	private ?PlayerNpcDialogueInfo $next_dialogue = null;
 
@@ -62,18 +61,24 @@ final class PlayerInstance{
 	}
 
 	public function handleUpdateAbilities(UpdateAbilitiesPacket $packet) : ?UpdateAbilitiesPacket{
-		if(!$this->modify_abilities){
+		if($this->current_dialogue === null || $this->current_dialogue->status === PlayerNpcDialogueInfo::STATUS_CLOSED){
 			return null;
 		}
 
 		$data = $packet->getData();
 		$ability_layers = $data->getAbilityLayers();
+		$modified = false;
 		foreach($ability_layers as $index => $layer){
 			$abilities = $layer->getBoolAbilities();
-			if(isset($abilities[AbilitiesLayer::ABILITY_OPERATOR])){
+			if($abilities[AbilitiesLayer::ABILITY_OPERATOR] ?? false){
+				$modified = true;
 				$abilities[AbilitiesLayer::ABILITY_OPERATOR] = false;
 				$ability_layers[$index] = new AbilitiesLayer($layer->getLayerId(), $abilities, $layer->getFlySpeed(), $layer->getVerticalFlySpeed(), $layer->getWalkSpeed());
 			}
+		}
+
+		if(!$modified){
+			return null;
 		}
 
 		return UpdateAbilitiesPacket::create(new AbilitiesData(
@@ -120,9 +125,7 @@ final class PlayerInstance{
 
 	private function sendDialogueWindow(PlayerNpcDialogueInfo $info) : void{
 		$session = $this->player->getNetworkSession();
-		$is_op = $this->player->hasPermission(DefaultPermissions::ROOT_OPERATOR);
-		if($is_op){
-			$this->modify_abilities = true;
+		if($this->player->hasPermission(DefaultPermissions::ROOT_OPERATOR)){
 			$session->syncAbilities($this->player);
 		}
 		$session->sendDataPacket(NpcDialoguePacket::create(
@@ -139,10 +142,6 @@ final class PlayerInstance{
 				"type" => $button->type
 			], $info->dialogue->buttons), JSON_THROW_ON_ERROR)
 		));
-		if($is_op){
-			$this->modify_abilities = false;
-			$session->syncAbilities($this->player);
-		}
 	}
 
 	public function onDialogueReceive(int $id) : void{
@@ -184,6 +183,8 @@ final class PlayerInstance{
 			$this->current_dialogue = $this->next_dialogue;
 			$this->next_dialogue = null;
 			$this->sendDialogueInternal($this->current_dialogue);
+		}elseif($this->current_dialogue === $info && $this->player->hasPermission(DefaultPermissions::ROOT_OPERATOR)){
+			$this->player->getNetworkSession()->syncAbilities($this->player);
 		}
 	}
 

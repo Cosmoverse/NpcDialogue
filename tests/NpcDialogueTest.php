@@ -14,6 +14,8 @@ use cosmicpe\npcdialogue\NpcDialogueManager;
 use cosmicpe\npcdialogue\player\PlayerInstance;
 use Generator;
 use Golem\TestCase;
+use pocketmine\network\mcpe\protocol\types\AbilitiesLayer;
+use pocketmine\network\mcpe\protocol\UpdateAbilitiesPacket;
 use pocketmine\permission\DefaultPermissions;
 use pocketmine\player\Player;
 use ReflectionProperty;
@@ -421,6 +423,46 @@ final class NpcDialogueTest extends TestCase{
 			$instance->onDialogueClose($info->actor_runtime_id);
 			$this->assertTrue($golem->isOnline());
 		}
+	}
+
+	public function testOperatorAbilityLifecycle() : Generator{
+		$golem = (yield $this->golem())->op();
+		$player = $golem->player();
+		$instance = $this->instance($player);
+		$operator = static function() use($golem) : bool{
+			$packets = $golem->packets(UpdateAbilitiesPacket::class);
+			return $packets[array_key_last($packets)]->getData()->getAbilityLayers()[0]->getBoolAbilities()[AbilitiesLayer::ABILITY_OPERATOR];
+		};
+
+		$dialogue = NpcDialogueBuilder::create()->build();
+		NpcDialogueManager::send($player, $dialogue);
+		$id = $instance->getCurrentDialogueInfo()->actor_runtime_id;
+		$instance->onDialogueReceive($id);
+		$this->assertSame(false, $operator());
+		$this->assertTrue($player->hasPermission(DefaultPermissions::ROOT_OPERATOR));
+		$player->getNetworkSession()->syncAbilities($player);
+		$this->assertSame(false, $operator());
+
+		NpcDialogueManager::send($player, $dialogue);
+		$instance->onDialogueClose($id);
+		$instance->onDialogueReceive($id);
+		$this->assertSame(false, $operator());
+
+		NpcDialogueManager::send($player, NpcDialogueBuilder::create()->build());
+		$this->assertSame(false, $operator());
+		$instance->onDialogueClose($id);
+		$id = $instance->getCurrentDialogueInfo()->actor_runtime_id;
+		$instance->onDialogueReceive($id);
+		$this->assertSame(false, $operator());
+		$instance->onDialogueClose($id);
+		$this->assertSame(true, $operator());
+
+		NpcDialogueManager::send($player, $dialogue);
+		$this->assertSame(false, $operator());
+		NpcDialogueManager::remove($player);
+		$this->assertSame(false, $operator());
+		yield $this->wait(10);
+		$this->assertSame(true, $operator());
 	}
 
 	private function instance(Player $player) : PlayerInstance{
