@@ -32,7 +32,7 @@ final class SimpleNpcDialogueButton implements NpcDialogueButton{
 		readonly public ?string $data = null,
 		readonly public int $mode = 0,
 		readonly public int $type = 1,
-		readonly public ?Closure $on_click
+		readonly public ?Closure $on_click = null
 	){}
 
 	public function onClick(Player $player) : void{
