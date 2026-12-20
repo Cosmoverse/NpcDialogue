@@ -30,6 +30,10 @@ final class NpcDialogueBuilder{
 		return new self();
 	}
 
+	public static function import(NpcDialogue $dialogue) : self{
+		return new self($dialogue->name, $dialogue->text, $dialogue->texture);
+	}
+
 	public NpcDialogueTexture $texture;
 
 	/**

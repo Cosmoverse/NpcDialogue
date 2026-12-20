@@ -5,43 +5,125 @@ declare(strict_types=1);
 namespace cosmicpe\npcdialogue;
 
 use BadMethodCallException;
-use Closure;
 use cosmicpe\npcdialogue\dialogue\NpcDialogue;
 use cosmicpe\npcdialogue\dialogue\NpcDialogueButton;
 use cosmicpe\npcdialogue\dialogue\SimpleNpcDialogue;
 use cosmicpe\npcdialogue\dialogue\texture\DefaultNpcDialogueTexture;
 use cosmicpe\npcdialogue\dialogue\texture\NpcDialogueTexture;
-use cosmicpe\npcdialogue\player\PlayerManager;
 use Generator;
+use Logger;
+use pocketmine\entity\Entity;
+use pocketmine\event\EventPriority;
+use pocketmine\event\HandlerListManager;
+use pocketmine\event\player\PlayerLoginEvent;
+use pocketmine\event\player\PlayerQuitEvent;
+use pocketmine\event\plugin\PluginDisableEvent;
+use pocketmine\event\RegisteredListener;
+use pocketmine\event\server\DataPacketDecodeEvent;
+use pocketmine\event\server\DataPacketReceiveEvent;
+use pocketmine\event\server\DataPacketSendEvent;
+use pocketmine\math\Vector3;
+use pocketmine\network\mcpe\NetworkBroadcastUtils;
+use pocketmine\network\mcpe\NetworkSession;
+use pocketmine\network\mcpe\protocol\NpcDialoguePacket;
+use pocketmine\network\mcpe\protocol\NpcRequestPacket;
+use pocketmine\network\mcpe\protocol\RemoveActorPacket;
+use pocketmine\network\mcpe\protocol\types\AbilitiesData;
+use pocketmine\network\mcpe\protocol\types\AbilitiesLayer;
+use pocketmine\network\mcpe\protocol\types\entity\EntityMetadataCollection;
+use pocketmine\network\mcpe\protocol\types\entity\EntityMetadataFlags;
+use pocketmine\network\mcpe\protocol\types\entity\EntityMetadataProperties;
+use pocketmine\network\mcpe\protocol\UpdateAbilitiesPacket;
+use pocketmine\permission\DefaultPermissions;
 use pocketmine\player\Player;
 use pocketmine\plugin\Plugin;
+use pocketmine\Server;
+use pocketmine\snooze\SleeperNotifier;
+use PrefixedLogger;
+use ReflectionClass;
 use RuntimeException;
 use SOFe\AwaitGenerator\Await;
-use SOFe\AwaitGenerator\Traverser;
-use Throwable;
-use function array_keys;
+use SOFe\AwaitGenerator\Channel;
+use function array_diff_key;
+use function array_flip;
+use function array_map;
+use function array_push;
 use function array_shift;
-use function array_values;
+use function array_slice;
 use function assert;
-use function is_int;
+use function count;
+use function hrtime;
+use function intdiv;
+use function is_array;
+use function is_string;
+use function json_encode;
+use function sprintf;
+use function strtolower;
+use function substr;
+use const JSON_THROW_ON_ERROR;
 
+/**
+ * @phpstan-type State Generator<int, list<array{NpcDialogue, NpcDialogue::EVENT_*, mixed}>, array{self::STATE_*, ...}, void>
+ */
 final class NpcDialogueManager{
 
-	private static ?PlayerManager $manager = null;
+	private const int STATE_EOT_SCHEDULE = 0;
+	private const int STATE_EOT_DRAIN = 1;
+	private const int STATE_ENQUEUE = 2;
+	private const int STATE_SET_ACTOR = 3;
+	private const int STATE_SET_DIALOGUE = 4;
+	private const int STATE_CLIENT_OPEN_ACK = 5;
+	private const int STATE_CLIENT_RESPOND = 6;
+	private const int STATE_CLIENT_CLOSE = 7;
+	private const int STATE_CLIENT_CLOSE_ACK_FOR_REPLACE = 8;
+	private const int STATE_SERVER_CLOSE = 9;
+	private const int STATE_DEQUEUE = 10;
+	private const int STATE_TERMINATE = 11;
 
-	public static function isRegistered() : bool{
-		return self::$manager !== null;
+	private static ?self $instance = null;
+
+	/**
+	 * @param self::STATE_* $state
+	 * @return string
+	 */
+	private static function stateToString(int $state) : string{
+		static $names = array_map(static fn($e) => strtolower(substr($e, 6)), array_flip((new ReflectionClass(self::class))->getConstants()));
+		return $names[$state];
 	}
 
-	public static function register(Plugin $plugin) : void{
-		self::$manager === null || throw new BadMethodCallException("NpcDialog is already registered");
-		self::$manager = new PlayerManager();
-		self::$manager->init($plugin);
+	public static function isRegistered() : bool{
+		return self::$instance !== null;
+	}
+
+	public static function register(Plugin $plugin, bool $replace = false, bool $debug = false) : void{
+		$replace || self::$instance === null || throw new BadMethodCallException("NpcDialog is already registered");
+		self::$instance?->destroy();
+		self::$instance = new self($plugin, $debug);
 	}
 
 	public static function send(Player $player, NpcDialogue $dialogue) : void{
-		self::$manager !== null || throw new BadMethodCallException("NpcDialog is not registered");
-		self::$manager->getPlayer($player)->sendDialogue($dialogue);
+		self::$instance !== null || throw new BadMethodCallException("NpcDialog is not registered");
+		self::$instance->resume($player->getId(), self::STATE_ENQUEUE, [$dialogue]);
+	}
+
+	/**
+	 * @param Player $player
+	 * @param array{int, string}|null $identifier
+	 * @return NpcDialogue|null
+	 */
+	public static function remove(Player $player, ?array $identifier = null) : ?NpcDialogue{
+		self::$instance !== null || throw new BadMethodCallException("NpcDialog is not registered");
+		if(!isset(self::$instance->dialogues[$player->getId()])){
+			return null;
+		}
+		$found = null;
+		$data = ["requested", $identifier[0] ?? null, $identifier[1] ?? null];
+		foreach(self::$instance->resume($player->getId(), self::STATE_SERVER_CLOSE, $data) as [, $dialogue, $event, ]){
+			if($event === NpcDialogue::EVENT_CLOSE){
+				$found = $dialogue;
+			}
+		}
+		return $found;
 	}
 
 	/**
@@ -56,96 +138,382 @@ final class NpcDialogueManager{
 	 * @return Generator<mixed, Await::RESOLVE|Await::REJECT|Await::ONCE, mixed, ($button_mapping is null ? TKey : TResponseType)>
 	 */
 	public static function request(Player $player, string $name, string $text, ?NpcDialogueTexture $texture = null, array $buttons = [], ?array $button_mapping = null) : Generator{
-		$events = new Traverser(self::requestEvents($player, $name, $text, $texture, $buttons, $button_mapping));
+		$texture ??= new DefaultNpcDialogueTexture(DefaultNpcDialogueTexture::TEXTURE_NPC_10);
+		$channel = new Channel();
+		$dialogue = new SimpleNpcDialogue($name, $text, $texture, $buttons, static function(Player $player, int $id, mixed $data) use(&$channel) : void{ $channel?->sendWithoutWait([$id, $data]); });
+		$dialogue_id = null;
 		try{
-			while(yield from $events->next($event)){
-				[$id, $data] = $event;
-				if($id === NpcDialogue::EVENT_OPEN){
-					continue;
-				}
-				return match($id){
-					NpcDialogue::EVENT_RESPONSE => $data,
-					NpcDialogue::EVENT_RESPONSE_INVALID => throw new NpcDialogueException("Player sent an invalid response ({$data})", NpcDialogueException::ERR_PLAYER_RESPONSE_INVALID),
-					NpcDialogue::EVENT_CLOSE => throw new NpcDialogueException("Player closed", NpcDialogueException::ERR_PLAYER_CLOSED),
-					NpcDialogue::EVENT_DISCONNECT => throw new NpcDialogueException($data, NpcDialogueException::ERR_PLAYER_DISCONNECTED)
-				};
+			self::send($player, $dialogue);
+			[$id, $data] = yield from $channel->receive();
+			if($id === NpcDialogue::EVENT_OPEN){
+				$dialogue_id = $data;
+				[$id, $data] = yield from $channel->receive();
 			}
-		}catch(Throwable $e){
-			throw ((yield from $events->interrupt($e)) ?? $e);
+			$channel = null;
+			$dialogue_id = null;
+			return match($id){
+				NpcDialogue::EVENT_RESPONSE => $button_mapping !== null ? $button_mapping[$data] : $data,
+				NpcDialogue::EVENT_RESPONSE_INVALID => throw new NpcDialogueException("Player sent an invalid response ({$data})", NpcDialogueException::ERR_PLAYER_RESPONSE_INVALID),
+				NpcDialogue::EVENT_CLOSE => throw new NpcDialogueException(NpcDialogueException::errorToString($data), $data),
+				NpcDialogue::EVENT_DISCONNECT => throw new NpcDialogueException("Player disconnected", NpcDialogueException::ERR_PLAYER_DISCONNECTED),
+				default => throw new RuntimeException("Unexpected event: {$id}")
+			};
+		}finally{
+			$channel = null;
+			if($dialogue_id !== null){
+				self::remove($player, $dialogue_id);
+			}
 		}
-		throw new RuntimeException("Dialogue ended without a terminal event");
+	}
+
+	readonly private int $eot_notifier_id;
+	readonly private SleeperNotifier $eot_notifier;
+
+	/** @var list<RegisteredListener> */
+	readonly private array $registered_listeners;
+
+	/** @var array<int, int> */
+	private array $eot_operations = [];
+
+	/** @var array<int, State> */
+	private array $states = [];
+
+	/** @var array<int, NpcDialogue> */
+	private(set) array $dialogues = [];
+
+	private function __construct(Plugin $plugin, bool $debug){
+		$server = Server::getInstance();
+		$sleeper = $server->getTickSleeper();
+		$entry = $sleeper->addNotifier(function() : void{
+			$operations = $this->eot_operations;
+			$this->eot_operations = [];
+			foreach($operations as $id){
+				$this->resume($id, self::STATE_EOT_DRAIN);
+			}
+		});
+		$this->eot_notifier_id = $entry->getNotifierId();
+		$this->eot_notifier = $entry->createNotifier();
+		$debugger = $debug ? new PrefixedLogger($plugin->getLogger(), "NpcDialogue") : null;
+
+		$manager = $server->getPluginManager();
+		$this->registered_listeners = [
+			$manager->registerEvent(PlayerLoginEvent::class, fn(PlayerLoginEvent $event) => $this->attach($event->getPlayer(), $debugger), EventPriority::MONITOR, $plugin),
+			$manager->registerEvent(PlayerQuitEvent::class, fn(PlayerQuitEvent $event) => $this->detatchId($event->getPlayer()->getId()), EventPriority::MONITOR, $plugin),
+			$manager->registerEvent(PluginDisableEvent::class, function(PluginDisableEvent $event) use($plugin) : void{
+				if($event->getPlugin() === $plugin){
+					$this->destroy();
+				}
+			}, EventPriority::MONITOR, $plugin),
+			$manager->registerEvent(DataPacketDecodeEvent::class, function(DataPacketDecodeEvent $event) : void{
+				if(
+					$event->getPacketId() === NpcRequestPacket::NETWORK_ID &&
+					// no need to decode this packet if this player is not on dialogue screen
+					isset($this->dialogues[$event->getOrigin()->getPlayer()?->getId() ?? -1])
+				){
+					$event->uncancel();
+				}
+			}, EventPriority::NORMAL, $plugin, true),
+			$manager->registerEvent(DataPacketReceiveEvent::class, function(DataPacketReceiveEvent $event) : void{
+				$packet = $event->getPacket();
+				if(!($packet instanceof NpcRequestPacket)){
+					return;
+				}
+				$player = $event->getOrigin()->getPlayer();
+				if($player === null || !isset($this->dialogues[$id = $player->getId()])){
+					return;
+				}
+				if($packet->requestType === NpcRequestPacket::REQUEST_EXECUTE_ACTION){
+					$this->resume($id, self::STATE_CLIENT_RESPOND, [$packet->actorRuntimeId, $packet->sceneName, $packet->actionIndex]);
+				}elseif($packet->requestType === NpcRequestPacket::REQUEST_EXECUTE_OPENING_COMMANDS){
+					$this->resume($id, self::STATE_CLIENT_OPEN_ACK, [$packet->actorRuntimeId, $packet->sceneName]);
+				}elseif($packet->requestType === NpcRequestPacket::REQUEST_EXECUTE_CLOSING_COMMANDS){
+					$this->resume($id, self::STATE_CLIENT_CLOSE, [NpcDialogueException::ERR_PLAYER_CLOSED, $packet->actorRuntimeId, $packet->sceneName]);
+				}
+			}, EventPriority::MONITOR, $plugin),
+			$manager->registerEvent(DataPacketSendEvent::class, function(DataPacketSendEvent $event) : void{
+				static $processing = false;
+				if($processing || $this->dialogues === []){
+					return;
+				}
+				$packets = $event->getPackets();
+				$targets = $event->getTargets();
+				$remove = [];
+				foreach($packets as $packet_index => $packet){
+					if(!($packet instanceof UpdateAbilitiesPacket)){
+						continue;
+					}
+					foreach($targets as $id => $target){
+						$player = $target->getPlayer();
+						if($player === null || !isset($this->dialogues[$player->getId()])){
+							continue;
+						}
+						$data = $packet->getData();
+						$ability_layers = $data->getAbilityLayers();
+						$modified = false;
+						foreach($ability_layers as $index => $layer){
+							$abilities = $layer->getBoolAbilities();
+							if($abilities[AbilitiesLayer::ABILITY_OPERATOR] ?? false){
+								$modified = true;
+								$abilities[AbilitiesLayer::ABILITY_OPERATOR] = false;
+								$ability_layers[$index] = new AbilitiesLayer($layer->getLayerId(), $abilities, $layer->getFlySpeed(), $layer->getVerticalFlySpeed(), $layer->getWalkSpeed());
+							}
+						}
+						if(!$modified){
+							continue;
+						}
+						$remove[$id][$packet_index] = UpdateAbilitiesPacket::create(new AbilitiesData($data->getCommandPermission(), $data->getPlayerPermission(), $data->getTargetActorUniqueId(), $ability_layers));
+					}
+				}
+				if($remove === []){
+					return;
+				}
+				$event->cancel();
+				$processing = true;
+				foreach($remove as $id => $replacements){
+					foreach($packets as $index => $packet){
+						$targets[$id]->sendDataPacket($replacements[$index] ?? $packet);
+					}
+				}
+				$new_targets = array_diff_key($targets, $remove);
+				if($new_targets !== []){
+					NetworkBroadcastUtils::broadcastPackets(array_map(
+						static fn(NetworkSession $session) : Player => $session->getPlayer() ?? throw new RuntimeException("Expected connected player"),
+						$new_targets
+					), $packets);
+				}
+				$processing = false;
+			}, EventPriority::MONITOR, $plugin)
+		];
+
+		foreach($server->getOnlinePlayers() as $player){
+			$this->attach($player, $debugger);
+		}
+	}
+
+	private function attach(Player $player, ?Logger $debugger) : void{
+		$id = $player->getId();
+		$this->states[$id] = $this->run($id, $player, $debugger !== null ? new PrefixedLogger($debugger, $player->getName()) : null);
+	}
+
+	private function detatchId(int $id) : void{
+		$this->resume($id, self::STATE_TERMINATE);
+		unset($this->states[$id], $this->dialogues[$id], $this->eot_operations[$id]);
+	}
+
+	private function destroy() : void{
+		foreach($this->states as $id => $_){
+			$this->detatchId($id);
+		}
+		$manager = HandlerListManager::global();
+		foreach($this->registered_listeners as $listener){
+			$manager->unregisterAll($listener);
+		}
+		Server::getInstance()->getTickSleeper()->removeNotifier($this->eot_notifier_id);
 	}
 
 	/**
-	 * Yields opening event followed by a terminal event, or just a terminal event if dialogue is closed before it is
-	 * acknowledged. Interrupt the traverser if you stop consuming it before a terminal event.
-	 *
-	 * @template TKey of string|int
-	 * @template TResponseType
-	 * @param array<TKey, NpcDialogueButton> $buttons
-	 * @param list<TResponseType>|null $button_mapping
-	 * @return Generator<mixed, Await::RESOLVE|Await::REJECT|Await::ONCE|Traverser::VALUE, mixed, void>
+	 * @param int $id
+	 * @param self::STATE_* $state
+	 * @param list<mixed> $data
+	 * @return list<array{NpcDialogue, NpcDialogue::EVENT_*, mixed}>
 	 */
-	public static function requestEvents(Player $player, string $name, string $text, ?NpcDialogueTexture $texture = null, array $buttons = [], ?array $button_mapping = null) : Generator{
-		self::$manager !== null || throw new BadMethodCallException("NpcDialog is not registered");
-		$instance = self::$manager->getPlayerNullable($player);
-		if($instance === null){
-			yield [NpcDialogue::EVENT_DISCONNECT, "Player is not connected"] => Traverser::VALUE;
-			return;
+	private function resume(int $id, int $state, array $data = []) : array{
+		if(!isset($this->states[$id])){
+			return [];
 		}
-		$texture ??= new DefaultNpcDialogueTexture(DefaultNpcDialogueTexture::TEXTURE_NPC_10);
-		$button_mapping ??= array_keys($buttons);
-		/** @var list<NpcDialogueButton> $buttons */
-		$buttons = array_values($buttons);
-		// traverser advances to next await before consumer handles current event
-		$queue = [];
-		$receiver = null;
-		$finished = false;
-		$relay = static function(Player $player, int $id, mixed $data) use($buttons, $button_mapping, &$queue, &$receiver, &$finished) : void{
-			if($finished){
-				return;
-			}
-			if($id !== NpcDialogue::EVENT_OPEN){
-				$finished = true;
-			}
-			if($id === NpcDialogue::EVENT_RESPONSE){
-				// button cb can replace dialogue before returning
-				assert(is_int($data));
-				$buttons[$data]->onClick($player);
-				$data = $button_mapping[$data];
-			}elseif($id === NpcDialogue::EVENT_DISCONNECT){
-				$data = "Player disconnected";
-			}
-			$event = [$id, $data];
-			if($receiver !== null){
-				$resolve = $receiver;
-				$receiver = null;
-				$resolve($event);
-			}elseif($queue !== null){
-				$queue[] = $event;
-			}
-		};
-		try{
-			$instance->sendDialogue(new SimpleNpcDialogue($name, $text, $texture, $buttons, $relay));
-			do{
-				$event = yield from Await::promise(static function(Closure $resolve) use(&$queue, &$receiver) : void{
-					if($queue === []){
-						$receiver = $resolve;
-					}else{
-						$resolve(array_shift($queue));
-					}
-				});
-				yield $event => Traverser::VALUE;
-			}while($event[0] === NpcDialogue::EVENT_OPEN);
-		}finally{
-			$finished = true;
-			$receiver = null;
-			$queue = null;
+		$pending = $this->states[$id]->send([$state, ...$data]);
+		foreach($pending as [$player, $dialogue, $event_id, $event_data]){
+			assert($player instanceof Player);
+			assert($dialogue instanceof NpcDialogue);
+			$dialogue->onEvent($player, $event_id, $event_data);
 		}
+		return $pending;
 	}
 
-	public static function remove(Player $player) : ?NpcDialogue{
-		self::$manager !== null || throw new BadMethodCallException("NpcDialog is not registered");
-		return self::$manager->getPlayerNullable($player)?->removeCurrentDialogue();
+	/**
+	 * @param int $id
+	 * @param Player $player
+	 * @param Logger|null $debugger
+	 * @return Generator<int, list<array{Player, NpcDialogue, NpcDialogue::EVENT_*, mixed}>, array{self::STATE_*, ...}, void>
+	 */
+	private function run(int $id, Player $player, ?Logger $debugger) : Generator{
+		$session = $player->getNetworkSession();
+		$sent_at = -1;
+		$npc_actor_id = -1;
+		$scene = "0";
+		$expect = null;
+		$next = null;
+		$terminating = false;
+		$events = [];
+		$translate = [];
+		$eot_operations = [];
+		$states = [yield []];
+		while(true){
+			if(($cur = array_shift($states)) === null){ // no more ops to execute so broadcast collected events
+				$states[] = yield $events;
+				$events = [];
+				if($terminating){
+					break;
+				}
+				continue;
+			}
+			$op = $cur[0];
+			$data = array_slice($cur, 1);
+			if(isset($translate[$op])){
+				$outdatd_op = $op;
+				[$op, $extra_data] = $translate[$op];
+				unset($translate[$outdatd_op]);
+				array_push($data, ...$extra_data);
+			}
+			assert(is_array($data));
+			$debugger?->debug("Executing op=" . self::stateToString($op));
+			switch($op){
+				case self::STATE_EOT_SCHEDULE:
+					array_push($eot_operations, ...$data);
+					$wakeup = $this->eot_operations === [];
+					$this->eot_operations[$id] = $id;
+					if($wakeup){
+						$this->eot_notifier->wakeupSleeper();
+					}
+					break;
+				case self::STATE_EOT_DRAIN:
+					array_push($states, ...$eot_operations);
+					$eot_operations = [];
+					break;
+				case self::STATE_ENQUEUE:
+					$dialogue = $data[0];
+					assert($dialogue instanceof NpcDialogue);
+					if(!isset($this->dialogues[$id])){ // not viewing dialogue rn so create actor and send dialogue
+						$debugger?->debug("Attaching a fresh dialogue");
+						$states[] = [self::STATE_SET_ACTOR, Entity::nextRuntimeId(), $dialogue];
+						$states[] = [self::STATE_SET_DIALOGUE, str_increment($scene), $dialogue, self::STATE_CLIENT_OPEN_ACK];
+					}elseif($this->dialogues[$id]->texture === $dialogue->texture){ // viewing dialogue with same texture, so reuse it
+						$debugger?->debug("Replacing an existing dialogue");
+						$translate[self::STATE_CLIENT_CLOSE] = [self::STATE_CLIENT_CLOSE_ACK_FOR_REPLACE, [$this->dialogues[$id]]];
+						$states[] = [self::STATE_SET_DIALOGUE, str_increment($scene), $dialogue, self::STATE_CLIENT_CLOSE_ACK_FOR_REPLACE];
+					}else{ // viewing dialogue with different texture so close it, wait for ack, then send $dialogue
+						$debugger?->debug("Closing current dialogue and queueing another one");
+						$states[] = [self::STATE_SERVER_CLOSE, "opening another dialogue", $npc_actor_id, $scene];
+						if($next !== null){
+							$debugger?->debug("Forcefully dequeing a queued dialogue");
+							$events[] = [$player, $next, NpcDialogue::EVENT_CLOSE, NpcDialogueException::ERR_PLAYER_CLOSED];
+						}
+						$next = $dialogue;
+					}
+					break;
+				case self::STATE_SET_ACTOR:
+					[$npc_actor_id, $dialogue] = $data;
+					assert($dialogue instanceof NpcDialogue);
+					$metadata = new EntityMetadataCollection();
+					$metadata->setGenericFlag(EntityMetadataFlags::IMMOBILE, true);
+					$metadata->setByte(EntityMetadataProperties::HAS_NPC_COMPONENT, 1);
+					foreach($dialogue->texture->apply($npc_actor_id, $metadata, new Vector3(0.0, -2.0, 0.0)) as $packet){
+						$session->sendDataPacket($packet);
+					}
+					break;
+				case self::STATE_SET_DIALOGUE:
+					[$scene, $dialogue, $expect] = $data;
+					assert(is_string($scene));
+					assert($dialogue instanceof NpcDialogue);
+					$this->dialogues[$id] = $dialogue;
+					if($player->hasPermission(DefaultPermissions::ROOT_OPERATOR)){
+						$session->syncAbilities($player);
+					}
+					$session->sendDataPacket(NpcDialoguePacket::create(
+						$npc_actor_id,
+						NpcDialoguePacket::ACTION_OPEN,
+						$dialogue->text,
+						$scene,
+						$dialogue->name,
+						json_encode(array_map(static fn(NpcDialogueButton $button) : array => [
+							"button_name" => $button->name,
+							"text" => $button->text,
+							"data" => $button->data,
+							"mode" => $button->mode,
+							"type" => $button->type
+						], $dialogue->buttons), JSON_THROW_ON_ERROR)
+					));
+					$sent_at = hrtime(true);
+					$dialogue = null;
+					break;
+				case self::STATE_CLIENT_OPEN_ACK:
+					if($data[0] !== $npc_actor_id || $data[1] !== $scene){
+						$debugger?->debug(sprintf("Ignoring an open ACK, expected dialogue<%d, %s> but received dialogue<%d, %s>", $npc_actor_id, $scene, $data[0], $data[1]));
+						break;
+					}
+					if($op !== $expect){
+						$states[] = [self::STATE_SERVER_CLOSE, "out-of-state open ACK", $npc_actor_id, $scene];
+					}else{
+						$debugger?->debug(sprintf("Opened dialogue<%d, %s> %dms after being sent", $npc_actor_id, $scene, intdiv(hrtime(true) - $sent_at, 1_000_000)));
+						$expect = self::STATE_CLIENT_RESPOND;
+						$events[] = [$player, $this->dialogues[$id], NpcDialogue::EVENT_OPEN, [$npc_actor_id, $scene]];
+					}
+					break;
+				case self::STATE_CLIENT_RESPOND:
+					if($op !== $expect || $data[0] !== $npc_actor_id || $data[1] !== $scene){
+						$debugger?->debug(sprintf("Rejected response: expected <%s, dialogue<%d, %s>> but received <%s, dialogue<%d, %s>>", self::stateToString($expect), $npc_actor_id, $scene, self::stateToString($op), $data[0], $data[1]));
+						$states[] = [self::STATE_SERVER_CLOSE, "client responded out-of-sequence", $npc_actor_id, $scene];
+					}elseif(!isset($this->dialogues[$id]->buttons[$index = $data[2]])){
+						$debugger?->debug(sprintf("Rejected response: expected value in range [0-%d] but received %d", count($this->dialogues[$id]->buttons) - 1, $index));
+						$expect = null;
+						$events[] = [$player, $this->dialogues[$id], NpcDialogue::EVENT_RESPONSE_INVALID, $index];
+						$states[] = [self::STATE_SERVER_CLOSE, "client gave invalid response", $npc_actor_id, $scene];
+					}else{
+						$expect = null;
+						$events[] = [$player, $this->dialogues[$id], NpcDialogue::EVENT_RESPONSE, $index];
+						$states[] = [self::STATE_EOT_SCHEDULE, [self::STATE_SERVER_CLOSE, "timeout after client interaction", $npc_actor_id, $scene]];
+					}
+					break;
+				case self::STATE_CLIENT_CLOSE:
+					if($data[1] !== $npc_actor_id || $data[2] !== $scene){
+						$debugger?->debug(sprintf("Ignoring a close ACK, expected dialogue<%d, %s> but received dialogue<%d, %s>", $npc_actor_id, $scene, $data[0], $data[1]));
+						break;
+					}
+					$reason = $data[0];
+					$dialogue = $this->dialogues[$id];
+					unset($this->dialogues[$id]);
+					$session->sendDataPacket(RemoveActorPacket::create($npc_actor_id));
+					if($player->hasPermission(DefaultPermissions::ROOT_OPERATOR)){
+						$session->syncAbilities($player);
+					}
+					$debugger?->debug("Removed dialogue<{$npc_actor_id}, {$scene}> due to: " . NpcDialogueException::errorToString($reason));
+					$events[] = [$player, $dialogue, $reason === NpcDialogueException::ERR_PLAYER_DISCONNECTED ? NpcDialogue::EVENT_DISCONNECT : NpcDialogue::EVENT_CLOSE, $reason];
+					$npc_actor_id = -1;
+					$expect = null;
+					$dialogue = null;
+					$states[] = [self::STATE_DEQUEUE];
+					break;
+				case self::STATE_CLIENT_CLOSE_ACK_FOR_REPLACE:
+					$debugger?->debug("Removed dialogue<{$data[1]}, {$data[2]}> due to: replaced with dialogue<{$npc_actor_id}, {$scene}>");
+					$events[] = [$player, $data[3], NpcDialogue::EVENT_CLOSE, $data[0]];
+					$expect = self::STATE_CLIENT_OPEN_ACK;
+					break;
+				case self::STATE_SERVER_CLOSE:
+					if($npc_actor_id === -1 || (isset($data[1], $data[2]) && ($data[1] !== $npc_actor_id || $data[2] !== $scene))){
+						$states[] = [self::STATE_DEQUEUE];
+						break;
+					}
+					$debugger?->debug("Closing dialogue server-side due to {$data[0]}");
+					$session->sendDataPacket(NpcDialoguePacket::create($npc_actor_id, NpcDialoguePacket::ACTION_CLOSE, "", $scene, "", ""));
+					break;
+				case self::STATE_DEQUEUE:
+					if($next !== null){
+						$states[] = [self::STATE_ENQUEUE, $next];
+						$next = null;
+					}
+					break;
+				case self::STATE_TERMINATE:
+					if(isset($this->dialogues[$id])){
+						$events[] = [$player, $this->dialogues[$id], NpcDialogue::EVENT_DISCONNECT, NpcDialogueException::ERR_PLAYER_DISCONNECTED];
+					}
+					if($next !== null){
+						$events[] = [$player, $next, NpcDialogue::EVENT_DISCONNECT, NpcDialogueException::ERR_PLAYER_DISCONNECTED];
+					}
+					$terminating = true;
+					break;
+				default:
+					throw new RuntimeException("Unexpected operation: {$op}");
+			}
+		}
 	}
 }

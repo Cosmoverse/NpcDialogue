@@ -11,7 +11,7 @@ use cosmicpe\npcdialogue\dialogue\texture\DefaultNpcDialogueTexture;
 use cosmicpe\npcdialogue\NpcDialogueBuilder;
 use cosmicpe\npcdialogue\NpcDialogueException;
 use cosmicpe\npcdialogue\NpcDialogueManager;
-use cosmicpe\npcdialogue\player\PlayerInstance;
+use cosmicpe\npcdialogue\PlayerInstance;
 use Generator;
 use Golem\TestCase;
 use pocketmine\network\mcpe\protocol\types\AbilitiesLayer;
