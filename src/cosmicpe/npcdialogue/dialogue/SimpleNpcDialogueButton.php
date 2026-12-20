@@ -15,7 +15,7 @@ final class SimpleNpcDialogueButton implements NpcDialogueButton{
 	 * @return self
 	 */
 	public static function simple(string $name, ?Closure $on_click = null) : self{
-		return new self($name, on_click: $on_click);
+		return new self($name, on_click: $on_click !== null ? static fn(NpcDialogueInteraction $interaction) => $on_click($interaction->player) : null);
 	}
 
 	/**
@@ -24,7 +24,7 @@ final class SimpleNpcDialogueButton implements NpcDialogueButton{
 	 * @param string|null $data
 	 * @param int $mode
 	 * @param int $type
-	 * @param (Closure(Player) : void)|null $on_click
+	 * @param (Closure(NpcDialogueInteraction) : void)|null $on_click
 	 */
 	public function __construct(
 		readonly public string $name,
@@ -35,9 +35,9 @@ final class SimpleNpcDialogueButton implements NpcDialogueButton{
 		readonly public ?Closure $on_click = null
 	){}
 
-	public function onClick(Player $player) : void{
+	public function onClick(NpcDialogueInteraction $interaction) : void{
 		if($this->on_click !== null){
-			($this->on_click)($player);
+			($this->on_click)($interaction);
 		}
 	}
 }

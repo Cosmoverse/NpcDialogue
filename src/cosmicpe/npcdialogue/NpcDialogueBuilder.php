@@ -7,6 +7,7 @@ namespace cosmicpe\npcdialogue;
 use Closure;
 use cosmicpe\npcdialogue\dialogue\NpcDialogue;
 use cosmicpe\npcdialogue\dialogue\NpcDialogueButton;
+use cosmicpe\npcdialogue\dialogue\NpcDialogueInteraction;
 use cosmicpe\npcdialogue\dialogue\SimpleNpcDialogue;
 use cosmicpe\npcdialogue\dialogue\SimpleNpcDialogueButton;
 use cosmicpe\npcdialogue\dialogue\texture\DefaultNpcDialogueTexture;
@@ -21,6 +22,7 @@ use pocketmine\item\Item;
 use pocketmine\network\mcpe\protocol\types\entity\EntityIds;
 use pocketmine\network\mcpe\protocol\types\entity\EntityMetadataCollection;
 use pocketmine\player\Player;
+use function array_push;
 use function assert;
 use function is_int;
 
@@ -36,6 +38,15 @@ final class NpcDialogueBuilder{
 
 	public NpcDialogueTexture $texture;
 
+	/** @var list<Closure(Player, int) : void> */
+	public array $response_listeners = [];
+
+	/** @var list<Closure(Player) : void> */
+	public array $close_listeners = [];
+
+	/** @var list<Closure(Player) : void> */
+	public array $open_listeners = [];
+
 	/**
 	 * @param string $name
 	 * @param string $text
@@ -50,11 +61,20 @@ final class NpcDialogueBuilder{
 		public string $text = "Default text",
 		?NpcDialogueTexture $texture = null,
 		public array $buttons = [],
-		public ?Closure $on_respond = null,
-		public ?Closure $on_close = null,
-		public ?Closure $on_open = null
+		?Closure $on_respond = null,
+		?Closure $on_close = null,
+		?Closure $on_open = null
 	){
 		$this->texture = $texture ?? new DefaultNpcDialogueTexture(DefaultNpcDialogueTexture::TEXTURE_NPC_10);
+		if($on_respond !== null){
+			$this->setResponseListener($on_respond);
+		}
+		if($on_close !== null){
+			$this->setCloseListener($on_close);
+		}
+		if($on_open !== null){
+			$this->setOpenListener($on_open);
+		}
 	}
 
 	public function setName(string $name) : self{
@@ -110,60 +130,123 @@ final class NpcDialogueBuilder{
 		return $this;
 	}
 
+	public function addButton(NpcDialogueButton $button) : self{
+		$this->buttons[] = $button;
+		return $this;
+	}
+
 	/**
 	 * @param string $name
 	 * @param (Closure(Player) : void)|null $on_click
 	 * @return self
 	 */
 	public function addSimpleButton(string $name, ?Closure $on_click = null) : self{
-		$this->buttons[] = SimpleNpcDialogueButton::simple($name, $on_click);
-		return $this;
+		return $this->addButton(SimpleNpcDialogueButton::simple($name, $on_click));
+	}
+
+	/**
+	 * @param string $name
+	 * @param (Closure(NpcDialogueInteraction) : void)|null $on_click
+	 * @return self
+	 */
+	public function addContextButton(string $name, ?Closure $on_click = null) : self{
+		return $this->addButton(new SimpleNpcDialogueButton($name, on_click: $on_click));
 	}
 
 	/**
 	 * @param (Closure(Player, int) : void)|null $on_respond
+	 * @param int $index
 	 * @return self
 	 */
-	public function setResponseListener(?Closure $on_respond) : self{
-		$this->on_respond = $on_respond;
+	public function setResponseListener(?Closure $on_respond, int $index = -1) : self{
+		if($on_respond !== null){
+			$this->response_listeners[$index] = $on_respond;
+		}else{
+			unset($this->response_listeners[$index]);
+		}
 		return $this;
 	}
 
 	/**
 	 * @param (Closure(Player) : void)|null $on_close
+	 * @param int $index
 	 * @return self
 	 */
-	public function setCloseListener(?Closure $on_close) : self{
-		$this->on_close = $on_close;
+	public function setCloseListener(?Closure $on_close, int $index = -1) : self{
+		if($on_close !== null){
+			$this->close_listeners[$index] = $on_close;
+		}else{
+			unset($this->close_listeners[$index]);
+		}
 		return $this;
 	}
 
 	/**
 	 * @param (Closure(Player) : void)|null $on_open
+	 * @param int $index
 	 * @return self
 	 */
-	public function setOpenListener(?Closure $on_open) : self{
-		$this->on_open = $on_open;
+	public function setOpenListener(?Closure $on_open, int $index = -1) : self{
+		if($on_open !== null){
+			$this->open_listeners[$index] = $on_open;
+		}else{
+			unset($this->open_listeners[$index]);
+		}
+		return $this;
+	}
+
+	/**
+	 * @param Closure(Player, int) : void $listener
+	 * @return self
+	 */
+	public function addResponseListener(Closure $listener) : self{
+		$this->response_listeners[] = $listener;
+		return $this;
+	}
+
+	/**
+	 * @param Closure(Player) : void $listener
+	 * @return self
+	 */
+	public function addCloseListener(Closure $listener) : self{
+		$this->close_listeners[] = $listener;
+		return $this;
+	}
+
+	/**
+	 * @param Closure(Player) : void $listener
+	 * @return self
+	 */
+	public function addOpenListener(Closure $listener) : self{
+		$this->open_listeners[] = $listener;
 		return $this;
 	}
 
 	public function build() : NpcDialogue{
 		$buttons = $this->buttons;
-		$on_open = $this->on_open;
-		$on_respond = $this->on_respond;
-		$on_close = $this->on_close;
-		return new SimpleNpcDialogue($this->name, $this->text, $this->texture, $buttons, static function(Player $player, int $id, mixed $data) use($buttons, $on_open, $on_respond, $on_close) : void{
+		$respond_listeners = $this->response_listeners;
+		$close_listeners = $this->close_listeners;
+		$open_listeners = $this->open_listeners;
+		return new SimpleNpcDialogue($this->name, $this->text, $this->texture, $buttons, static function(Player $player, int $id, mixed $data) use($buttons, $respond_listeners, &$close_listeners, $open_listeners) : void{
 			switch($id){
 				case NpcDialogue::EVENT_OPEN:
-					$on_open === null || $on_open($player);
+					foreach($open_listeners as $listener){
+						$listener($player);
+					}
 					break;
 				case NpcDialogue::EVENT_RESPONSE:
 					assert(is_int($data));
-					$buttons[$data]->onClick($player);
-					$on_respond === null || $on_respond($player, $data);
+					$interaction = new NpcDialogueInteraction($player, $buttons[$data], $data);
+					$buttons[$data]->onClick($interaction);
+					array_push($close_listeners, ...$interaction->then);
+					foreach($respond_listeners as $listener){
+						$listener($player, $data);
+					}
 					break;
 				case NpcDialogue::EVENT_CLOSE:
-					$on_close === null || $on_close($player);
+					foreach($close_listeners as $listener){
+						$listener($player);
+					}
 					break;
 			}
 		});

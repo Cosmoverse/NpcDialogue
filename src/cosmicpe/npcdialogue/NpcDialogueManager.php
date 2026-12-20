@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace cosmicpe\npcdialogue;
 
 use BadMethodCallException;
+use Closure;
 use cosmicpe\npcdialogue\dialogue\NpcDialogue;
 use cosmicpe\npcdialogue\dialogue\NpcDialogueButton;
 use cosmicpe\npcdialogue\dialogue\SimpleNpcDialogue;
@@ -103,7 +104,21 @@ final class NpcDialogueManager{
 
 	public static function send(Player $player, NpcDialogue $dialogue) : void{
 		self::$instance !== null || throw new BadMethodCallException("NpcDialog is not registered");
-		self::$instance->resume($player->getId(), self::STATE_ENQUEUE, [$dialogue]);
+		if(!isset(self::$instance->states[$id = $player->getId()])){
+			$dialogue->onEvent($player, NpcDialogue::EVENT_DISCONNECT, null);
+		}else{
+			self::$instance->resume($id, self::STATE_ENQUEUE, [$dialogue]);
+		}
+	}
+
+	/** @param Closure(bool) : void $callback */
+	public static function onReady(Player $player, Closure $callback) : void{
+		self::$instance !== null || throw new BadMethodCallException("NpcDialog is not registered");
+		if(!isset(self::$instance->states[$id = $player->getId()])){
+			$callback(false);
+		}else{
+			self::$instance->ready($id, $callback);
+		}
 	}
 
 	/**
@@ -166,6 +181,14 @@ final class NpcDialogueManager{
 		}
 	}
 
+	/**
+	 * @param Player $player
+	 * @return Generator<mixed, Await::RESOLVE|Await::REJECT|Await::ONCE, mixed, bool>
+	 */
+	public static function wait(Player $player) : Generator{
+		return yield from Await::promise(static fn($resolve) => self::onReady($player, $resolve));
+	}
+
 	readonly private int $eot_notifier_id;
 	readonly private SleeperNotifier $eot_notifier;
 
@@ -177,6 +200,9 @@ final class NpcDialogueManager{
 
 	/** @var array<int, State> */
 	private array $states = [];
+
+	/** @var array<int, list<Closure(bool) : void>> */
+	private array $waiters = [];
 
 	/** @var array<int, NpcDialogue> */
 	private(set) array $dialogues = [];
@@ -297,13 +323,24 @@ final class NpcDialogueManager{
 
 	private function detatchId(int $id) : void{
 		$this->resume($id, self::STATE_TERMINATE);
-		unset($this->states[$id], $this->dialogues[$id], $this->eot_operations[$id]);
+		if(isset($this->waiters[$id])){
+			foreach($this->waiters[$id] as $cb){
+				$cb(false);
+			}
+		}
+		unset($this->states[$id], $this->dialogues[$id], $this->eot_operations[$id], $this->waiters[$id]);
 	}
 
 	private function destroy() : void{
 		foreach($this->states as $id => $_){
 			$this->detatchId($id);
 		}
+		foreach($this->waiters as $cbs){
+			foreach($cbs as $cb){
+				$cb(false);
+			}
+		}
+		$this->waiters = [];
 		$manager = HandlerListManager::global();
 		foreach($this->registered_listeners as $listener){
 			$manager->unregisterAll($listener);
@@ -318,16 +355,29 @@ final class NpcDialogueManager{
 	 * @return list<array{NpcDialogue, NpcDialogue::EVENT_*, mixed}>
 	 */
 	private function resume(int $id, int $state, array $data = []) : array{
-		if(!isset($this->states[$id])){
-			return [];
-		}
 		$pending = $this->states[$id]->send([$state, ...$data]);
 		foreach($pending as [$player, $dialogue, $event_id, $event_data]){
 			assert($player instanceof Player);
 			assert($dialogue instanceof NpcDialogue);
 			$dialogue->onEvent($player, $event_id, $event_data);
 		}
+		if(isset($this->waiters[$id]) && !isset($this->dialogues[$id])){
+			$waiters = $this->waiters[$id];
+			unset($this->waiters[$id]);
+			foreach($waiters as $cb){
+				$cb(true);
+			}
+		}
 		return $pending;
+	}
+
+	/** @param Closure(bool) : void $callback */
+	private function ready(int $id, Closure $callback) : void{
+		if(isset($this->dialogues[$id])){
+			$this->waiters[$id][] = $callback;
+		}else{
+			$callback(isset($this->states[$id]));
+		}
 	}
 
 	/**
@@ -466,7 +516,7 @@ final class NpcDialogueManager{
 					break;
 				case self::STATE_CLIENT_CLOSE:
 					if($data[1] !== $npc_actor_id || $data[2] !== $scene){
-						$debugger?->debug(sprintf("Ignoring a close ACK, expected dialogue<%d, %s> but received dialogue<%d, %s>", $npc_actor_id, $scene, $data[0], $data[1]));
+						$debugger?->debug(sprintf("Ignoring a close ACK, expected dialogue<%d, %s> but received dialogue<%d, %s>", $npc_actor_id, $scene, $data[1], $data[2]));
 						break;
 					}
 					$reason = $data[0];
