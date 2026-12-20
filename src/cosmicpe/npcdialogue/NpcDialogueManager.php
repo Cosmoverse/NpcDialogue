@@ -97,13 +97,13 @@ final class NpcDialogueManager{
 	}
 
 	public static function register(Plugin $plugin, bool $replace = false, bool $debug = false) : void{
-		$replace || self::$instance === null || throw new BadMethodCallException("NpcDialog is already registered");
+		$replace || self::$instance === null || throw new BadMethodCallException("NpcDialogue is already registered");
 		self::$instance?->destroy();
 		self::$instance = new self($plugin, $debug);
 	}
 
 	public static function send(Player $player, NpcDialogue $dialogue) : void{
-		self::$instance !== null || throw new BadMethodCallException("NpcDialog is not registered");
+		self::$instance !== null || throw new BadMethodCallException("NpcDialogue is not registered");
 		if(!isset(self::$instance->states[$id = $player->getId()])){
 			$dialogue->onEvent($player, NpcDialogue::EVENT_DISCONNECT, null);
 		}else{
@@ -113,7 +113,7 @@ final class NpcDialogueManager{
 
 	/** @param Closure(bool) : void $callback */
 	public static function onReady(Player $player, Closure $callback) : void{
-		self::$instance !== null || throw new BadMethodCallException("NpcDialog is not registered");
+		self::$instance !== null || throw new BadMethodCallException("NpcDialogue is not registered");
 		if(!isset(self::$instance->states[$id = $player->getId()])){
 			$callback(false);
 		}else{
@@ -127,7 +127,7 @@ final class NpcDialogueManager{
 	 * @return NpcDialogue|null
 	 */
 	public static function remove(Player $player, ?array $identifier = null) : ?NpcDialogue{
-		self::$instance !== null || throw new BadMethodCallException("NpcDialog is not registered");
+		self::$instance !== null || throw new BadMethodCallException("NpcDialogue is not registered");
 		if(!isset(self::$instance->dialogues[$player->getId()])){
 			return null;
 		}
