@@ -436,11 +436,10 @@ final class NpcDialogueManager{
 					if(!isset($this->dialogues[$id])){ // not viewing dialogue rn so create actor and send dialogue
 						$debugger?->debug("Attaching a fresh dialogue");
 						$states[] = [self::STATE_SET_ACTOR, Entity::nextRuntimeId(), $dialogue];
-						$states[] = [self::STATE_SET_DIALOGUE, str_increment($scene), $dialogue, self::STATE_CLIENT_OPEN_ACK];
+						$states[] = [self::STATE_SET_DIALOGUE, str_increment($scene), $dialogue];
 					}elseif($this->dialogues[$id]->texture === $dialogue->texture){ // viewing dialogue with same texture, so reuse it
 						$debugger?->debug("Replacing an existing dialogue");
-						$translate[self::STATE_CLIENT_CLOSE] = [self::STATE_CLIENT_CLOSE_ACK_FOR_REPLACE, [$this->dialogues[$id]]];
-						$states[] = [self::STATE_SET_DIALOGUE, str_increment($scene), $dialogue, self::STATE_CLIENT_CLOSE_ACK_FOR_REPLACE];
+						$states[] = [self::STATE_SET_DIALOGUE, str_increment($scene), $dialogue];
 					}else{ // viewing dialogue with different texture so close it, wait for ack, then send $dialogue
 						$debugger?->debug("Closing current dialogue and queueing another one");
 						$states[] = [self::STATE_SERVER_CLOSE, "opening another dialogue", $npc_actor_id, $scene];
@@ -462,9 +461,15 @@ final class NpcDialogueManager{
 					}
 					break;
 				case self::STATE_SET_DIALOGUE:
-					[$scene, $dialogue, $expect] = $data;
+					[$scene, $dialogue] = $data;
 					assert(is_string($scene));
 					assert($dialogue instanceof NpcDialogue);
+					if(!isset($this->dialogues[$id])){
+						$expect = self::STATE_CLIENT_OPEN_ACK;
+					}else{
+						$expect = self::STATE_CLIENT_CLOSE_ACK_FOR_REPLACE;
+						$translate[self::STATE_CLIENT_CLOSE] = [$expect, [$this->dialogues[$id]]];
+					}
 					$this->dialogues[$id] = $dialogue;
 					if($player->hasPermission(DefaultPermissions::ROOT_OPERATOR)){
 						$session->syncAbilities($player);
