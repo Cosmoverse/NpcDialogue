@@ -59,6 +59,7 @@ use function is_array;
 use function is_string;
 use function json_encode;
 use function sprintf;
+use function str_increment;
 use function strtolower;
 use function substr;
 use const JSON_THROW_ON_ERROR;
@@ -71,15 +72,16 @@ final class NpcDialogueManager{
 	private const int STATE_EOT_SCHEDULE = 0;
 	private const int STATE_EOT_DRAIN = 1;
 	private const int STATE_ENQUEUE = 2;
-	private const int STATE_SET_ACTOR = 3;
-	private const int STATE_SET_DIALOGUE = 4;
-	private const int STATE_CLIENT_OPEN_ACK = 5;
-	private const int STATE_CLIENT_RESPOND = 6;
-	private const int STATE_CLIENT_CLOSE = 7;
-	private const int STATE_CLIENT_CLOSE_ACK_FOR_REPLACE = 8;
-	private const int STATE_SERVER_CLOSE = 9;
-	private const int STATE_DEQUEUE = 10;
-	private const int STATE_TERMINATE = 11;
+	private const int STATE_SEND_ACTOR = 3;
+	private const int STATE_ADVANCE_DIALOGUE = 4;
+	private const int STATE_SEND_DIALOGUE = 5;
+	private const int STATE_CLIENT_OPEN_ACK = 6;
+	private const int STATE_CLIENT_RESPOND = 7;
+	private const int STATE_CLIENT_CLOSE = 8;
+	private const int STATE_CLIENT_CLOSE_ACK_FOR_REPLACE = 9;
+	private const int STATE_SERVER_CLOSE = 10;
+	private const int STATE_DEQUEUE = 11;
+	private const int STATE_TERMINATE = 12;
 
 	private static ?self $instance = null;
 
@@ -435,22 +437,38 @@ final class NpcDialogueManager{
 					assert($dialogue instanceof NpcDialogue);
 					if(!isset($this->dialogues[$id])){ // not viewing dialogue rn so create actor and send dialogue
 						$debugger?->debug("Attaching a fresh dialogue");
-						$states[] = [self::STATE_SET_ACTOR, Entity::nextRuntimeId(), $dialogue];
-						$states[] = [self::STATE_SET_DIALOGUE, str_increment($scene), $dialogue];
-					}elseif($this->dialogues[$id]->texture === $dialogue->texture){ // viewing dialogue with same texture, so reuse it
-						$debugger?->debug("Replacing an existing dialogue");
-						$states[] = [self::STATE_SET_DIALOGUE, str_increment($scene), $dialogue];
-					}else{ // viewing dialogue with different texture so close it, wait for ack, then send $dialogue
+						$states[] = [self::STATE_SEND_ACTOR, Entity::nextRuntimeId(), $dialogue];
+						$states[] = [self::STATE_ADVANCE_DIALOGUE, $dialogue];
+						$states[] = [self::STATE_SEND_DIALOGUE];
+					}elseif($this->dialogues[$id]->texture !== $dialogue->texture){ // viewing dialogue with different texture so close it, wait for ack, then send $dialogue
 						$debugger?->debug("Closing current dialogue and queueing another one");
 						$states[] = [self::STATE_SERVER_CLOSE, "opening another dialogue", $npc_actor_id, $scene];
 						if($next !== null){
-							$debugger?->debug("Forcefully dequeing a queued dialogue");
+							$debugger?->debug("Forcefully dropping a queued fresh dialogue");
 							$events[] = [$player, $next, NpcDialogue::EVENT_CLOSE, NpcDialogueException::ERR_PLAYER_CLOSED];
 						}
 						$next = $dialogue;
+					}elseif($expect !== self::STATE_CLIENT_OPEN_ACK && !isset($translate[self::STATE_CLIENT_CLOSE])){ // viewing dialogue with same texture, so reuse it
+						$debugger?->debug("Replacing an existing dialogue");
+						$states[] = [self::STATE_ADVANCE_DIALOGUE, $dialogue];
+						$states[] = [self::STATE_SEND_DIALOGUE];
+					}else{ // viewing dialogue with same texture but we are already sent a replacement and have not received ack
+						$debugger?->debug("Replacing an existing dialogue after ack from previous replacement");
+						if($next !== null){
+							$debugger?->debug("Forcefully dropping a queued replacement dialogue");
+							$events[] = [$player, $next, NpcDialogue::EVENT_CLOSE, NpcDialogueException::ERR_PLAYER_CLOSED];
+							// fire-and-forget rendering - this smoothens updates when sending at high frequency. this
+							// will drop interactions on this intermediate dialogue due to 'expected dialogue<235, x>>
+							// but received <client_respond, dialogue<235, x-1>>' but this is intended and safe.
+							$expect = self::STATE_CLIENT_OPEN_ACK;
+							$states[] = [self::STATE_ADVANCE_DIALOGUE, $next];
+							$states[] = [self::STATE_SEND_DIALOGUE];
+						}
+						$next = $dialogue;
 					}
+					$dialogue = null;
 					break;
-				case self::STATE_SET_ACTOR:
+				case self::STATE_SEND_ACTOR:
 					[$npc_actor_id, $dialogue] = $data;
 					assert($dialogue instanceof NpcDialogue);
 					$metadata = new EntityMetadataCollection();
@@ -460,8 +478,9 @@ final class NpcDialogueManager{
 						$session->sendDataPacket($packet);
 					}
 					break;
-				case self::STATE_SET_DIALOGUE:
-					[$scene, $dialogue] = $data;
+				case self::STATE_ADVANCE_DIALOGUE:
+					$dialogue = $data[0];
+					$scene = str_increment($scene);
 					assert(is_string($scene));
 					assert($dialogue instanceof NpcDialogue);
 					if(!isset($this->dialogues[$id])){
@@ -471,6 +490,9 @@ final class NpcDialogueManager{
 						$translate[self::STATE_CLIENT_CLOSE] = [$expect, [$this->dialogues[$id]]];
 					}
 					$this->dialogues[$id] = $dialogue;
+					break;
+				case self::STATE_SEND_DIALOGUE:
+					$dialogue = $this->dialogues[$id];
 					if($player->hasPermission(DefaultPermissions::ROOT_OPERATOR)){
 						$session->syncAbilities($player);
 					}
@@ -502,6 +524,7 @@ final class NpcDialogueManager{
 						$debugger?->debug(sprintf("Opened dialogue<%d, %s> %dms after being sent", $npc_actor_id, $scene, intdiv(hrtime(true) - $sent_at, 1_000_000)));
 						$expect = self::STATE_CLIENT_RESPOND;
 						$events[] = [$player, $this->dialogues[$id], NpcDialogue::EVENT_OPEN, [$npc_actor_id, $scene]];
+						$states[] = [self::STATE_DEQUEUE];
 					}
 					break;
 				case self::STATE_CLIENT_RESPOND:
@@ -542,6 +565,7 @@ final class NpcDialogueManager{
 					$debugger?->debug("Removed dialogue<{$data[1]}, {$data[2]}> due to: replaced with dialogue<{$npc_actor_id}, {$scene}>");
 					$events[] = [$player, $data[3], NpcDialogue::EVENT_CLOSE, $data[0]];
 					$expect = self::STATE_CLIENT_OPEN_ACK;
+					$states[] = [self::STATE_DEQUEUE];
 					break;
 				case self::STATE_SERVER_CLOSE:
 					if($npc_actor_id === -1 || (isset($data[1], $data[2]) && ($data[1] !== $npc_actor_id || $data[2] !== $scene))){
