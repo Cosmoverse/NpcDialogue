@@ -158,7 +158,7 @@ NpcDialogueManager::send($player, NpcDialogueBuilder::create()
 ![img.png](resources-readme/example-7.webp)
 
 ### Send consecutive dialogues
-If consecutive dialogues use the same texture instance, NpcDialogue can reuse the portrait without despawning and
+If consecutive dialogues use the same texture instance, NpcDialogue will reuse the portrait without despawning and
 respawning the client-side entity. This is particularly useful for quests and conversations with multiple pages.
 ```php
 use cosmicpe\npcdialogue\NpcDialogueBuilder;
