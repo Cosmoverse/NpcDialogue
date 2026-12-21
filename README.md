@@ -158,8 +158,8 @@ NpcDialogueManager::send($player, NpcDialogueBuilder::create()
 ![img.png](resources-readme/example-7.webp)
 
 ### Send consecutive dialogues
-If consecutive dialogues use the same texture instance, NpcDialogue will reuse the portrait without despawning and
-respawning the client-side entity. This is particularly useful for quests and conversations with multiple pages.
+You may send a player a another dialogue without necessarily closing the current dialogue. When a dialogue use the exact
+texture as the player's current dialogue, NpcDialogue will reuse the portrait.
 ```php
 use cosmicpe\npcdialogue\NpcDialogueBuilder;
 use cosmicpe\npcdialogue\NpcDialogueManager;
@@ -206,6 +206,36 @@ $plugin->getScheduler()->scheduleRepeatingTask(new ClosureTask(function() use($p
 ```
 ![img.png](resources-readme/example-9.webp)
 
+### Send an inventory upon clicking a button
+NpcDialogue invokes button callback immediately, well before the dialogue closes on player's end. This prevents chaining
+mechanisms like sending an inventory or a form UI. NpcDialogue offers two approaches - an invocable `then()` during
+button press, and dialogue close listeners. `then()` is available when using `addContextButton()`, which unlike
+`addSimpleButton()` gives you a richer [NpcDialogueInteraction](src/cosmicpe/npcdialogue/dialogue/NpcDialogueInteraction.php).
+```php
+NpcDialogueManager::send($player, NpcDialogueBuilder::create()
+    ->setDefaultNpcTexture(DefaultNpcDialogueTexture::TEXTURE_EVERYDAYBUSINESS_1)
+    ->setName("Food delivery")
+    ->setText("Hey, I am your delivery rider. Here is the stuff you ordered.")
+    ->addContextButton("Collect stuff", function(NpcDialogueInteraction $interaction) use($menu) : void{
+        $interaction->then(function(NpcDialogueInteraction $interaction) use($menu) : void{
+            $menu->send($interaction->player);
+        });
+    })
+->build());
+```
+![img.png](resources-readme/example-10.webp)
+
+Alternatively, you may choose to send an inventory when the dialogue closes:
+```php
+NpcDialogueManager::send($player, NpcDialogueBuilder::create()
+    ->setDefaultNpcTexture(DefaultNpcDialogueTexture::TEXTURE_EVERYDAYBUSINESS_1)
+    ->setName("Food delivery")
+    ->setText("Hey, I am your delivery rider. Here is the stuff you ordered.")
+    ->addCloseListener(fn(Player $player) => $menu->send($player))
+->build());
+```
+Internally, `then()` uses a close listener so both approaches are functionally the same.
+
 ### Integrate with await-generator
 NpcDialogue has an await-generator friendly `request()` that waits until a player responds to a dialogue. You may even
 map buttons to values of your choice instead of having to work with button indices. E.g., a travel guide may return the
@@ -216,8 +246,8 @@ use cosmicpe\npcdialogue\NpcDialogueManager;
 use cosmicpe\npcdialogue\dialogue\SimpleNpcDialogueButton;
 use pocketmine\world\Position;
 
-$spawn = $sender->getWorld()->getSpawnLocation();
-$market = new Position(64, 128, 32, $sender->getWorld());
+$spawn = $player->getWorld()->getSpawnLocation();
+$market = new Position(64, 128, 32, $player->getWorld());
 try{
     $destination = yield from NpcDialogueManager::request($player, "Travel Guide", "Where would you like to go?", buttons: [
         SimpleNpcDialogueButton::simple("Spawn"),

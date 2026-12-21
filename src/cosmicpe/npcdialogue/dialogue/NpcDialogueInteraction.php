@@ -13,7 +13,7 @@ final class NpcDialogueInteraction{
 	 * @param Player $player
 	 * @param NpcDialogueButton $button
 	 * @param int $index
-	 * @param list<Closure(Player) : void> $then
+	 * @param list<Closure(NpcDialogueInteraction) : void> $then
 	 */
 	public function __construct(
 		readonly public Player $player,
@@ -22,6 +22,9 @@ final class NpcDialogueInteraction{
 		public array $then = []
 	){}
 
+	/**
+	 * @param Closure(NpcDialogueInteraction) : void $callback
+	 */
 	public function then(Closure $callback) : void{
 		$this->then[] = $callback;
 	}

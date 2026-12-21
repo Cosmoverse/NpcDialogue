@@ -22,7 +22,6 @@ use pocketmine\item\Item;
 use pocketmine\network\mcpe\protocol\types\entity\EntityIds;
 use pocketmine\network\mcpe\protocol\types\entity\EntityMetadataCollection;
 use pocketmine\player\Player;
-use function array_push;
 use function assert;
 use function is_int;
 
@@ -238,7 +237,11 @@ final class NpcDialogueBuilder{
 					assert(is_int($data));
 					$interaction = new NpcDialogueInteraction($player, $buttons[$data], $data);
 					$buttons[$data]->onClick($interaction);
-					array_push($close_listeners, ...$interaction->then);
+					$close_listeners[] = static function(Player $_) use($interaction) : void{
+						foreach($interaction->then as $callback){
+							$callback($interaction);
+						}
+					};
 					foreach($respond_listeners as $listener){
 						$listener($player, $data);
 					}
@@ -247,6 +250,7 @@ final class NpcDialogueBuilder{
 					foreach($close_listeners as $listener){
 						$listener($player);
 					}
+					$close_listeners = [];
 					break;
 			}
 		});
