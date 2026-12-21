@@ -226,7 +226,9 @@ final class NpcDialogueBuilder{
 		$respond_listeners = $this->response_listeners;
 		$close_listeners = $this->close_listeners;
 		$open_listeners = $this->open_listeners;
-		return new SimpleNpcDialogue($this->name, $this->text, $this->texture, $buttons, static function(Player $player, int $id, mixed $data) use($buttons, $respond_listeners, &$close_listeners, $open_listeners) : void{
+		/** @var array<int, NpcDialogueInteraction> $interactions */
+		$interactions = [];
+		return new SimpleNpcDialogue($this->name, $this->text, $this->texture, $buttons, static function(Player $player, int $id, mixed $data) use($buttons, $respond_listeners, $close_listeners, $open_listeners, &$interactions) : void{
 			switch($id){
 				case NpcDialogue::EVENT_OPEN:
 					foreach($open_listeners as $listener){
@@ -237,20 +239,25 @@ final class NpcDialogueBuilder{
 					assert(is_int($data));
 					$interaction = new NpcDialogueInteraction($player, $buttons[$data], $data);
 					$buttons[$data]->onClick($interaction);
-					$close_listeners[] = static function(Player $_) use($interaction) : void{
-						foreach($interaction->then as $callback){
-							$callback($interaction);
-						}
-					};
+					$interactions[$player->getId()] = $interaction;
 					foreach($respond_listeners as $listener){
 						$listener($player, $data);
 					}
 					break;
 				case NpcDialogue::EVENT_CLOSE:
+					$interaction = $interactions[$id = $player->getId()] ?? null;
+					unset($interactions[$id]);
 					foreach($close_listeners as $listener){
 						$listener($player);
 					}
-					$close_listeners = [];
+					if($interaction !== null){
+						foreach($interaction->then as $callback){
+							$callback($interaction);
+						}
+					}
+					break;
+				case NpcDialogue::EVENT_DISCONNECT:
+					unset($interactions[$player->getId()]);
 					break;
 			}
 		});
