@@ -7,6 +7,7 @@ namespace npcdialogue\test;
 use Closure;
 use cosmicpe\npcdialogue\dialogue\NpcDialogue;
 use cosmicpe\npcdialogue\dialogue\NpcDialogueInteraction;
+use cosmicpe\npcdialogue\dialogue\SimpleNpcDialogue;
 use cosmicpe\npcdialogue\dialogue\SimpleNpcDialogueButton;
 use cosmicpe\npcdialogue\dialogue\texture\DefaultNpcDialogueTexture;
 use cosmicpe\npcdialogue\NpcDialogueBuilder;
@@ -26,6 +27,7 @@ use pocketmine\player\Player;
 use RuntimeException;
 use SOFe\AwaitGenerator\Await;
 use stdClass;
+use function assert;
 
 final class NpcDialogueTest extends TestCase{
 
@@ -121,9 +123,9 @@ final class NpcDialogueTest extends TestCase{
 		foreach([
 			[true, 1, null, ["response", 1]],
 			[true, 1, ["first", $mapping], ["response", $mapping]],
-			[true, null, null, ["error", NpcDialogueException::ERR_PLAYER_CLOSED]],
-			[false, null, null, ["error", NpcDialogueException::ERR_PLAYER_CLOSED]],
-			[true, 2, null, ["error", NpcDialogueException::ERR_PLAYER_RESPONSE_INVALID]]
+			[true, null, null, ["error", NpcDialogueException::ERR_PLAYER_CLOSED, "client close"]],
+			[false, null, null, ["error", NpcDialogueException::ERR_PLAYER_CLOSED, "client close"]],
+			[true, 2, null, ["error", NpcDialogueException::ERR_PLAYER_RESPONSE_INVALID, "expected button ID in [0, 1] but received 2)"]]
 		] as [$acknowledge_open, $index, $button_mapping, $expected]){
 			$results = [];
 			Await::f2c(static function() use($player, $button_mapping, &$results) : Generator{
@@ -133,7 +135,7 @@ final class NpcDialogueTest extends TestCase{
 						SimpleNpcDialogueButton::simple("Second")
 					], button_mapping: $button_mapping)];
 				}catch(NpcDialogueException $e){
-					$results[] = ["error", $e->getCode()];
+					$results[] = ["error", $e->getCode(), $e->getMessage()];
 				}
 			});
 			$packet = $this->packet($golem);
@@ -157,6 +159,49 @@ final class NpcDialogueTest extends TestCase{
 			$this->assertSame([$expected], $results);
 			$this->clientRequest($player, self::CLIENT_CLOSE, $packet);
 			$this->assertSame([$expected], $results);
+		}
+	}
+
+	public function testServerCloseReasons() : Generator{
+		$golem = yield $this->golem();
+		$player = $golem->player();
+		foreach([
+			[true, self::CLIENT_OPEN, "out-of-state open ACK"],
+			[false, self::CLIENT_RESPOND, null],
+			[true, self::CLIENT_RESPOND, "timeout after client interaction"]
+		] as [$acknowledge_open, $action, $reason]){
+			$closed = [];
+			$golem->clearInbox();
+			NpcDialogueManager::send($player, new SimpleNpcDialogue("NPC", "Choose",
+				new DefaultNpcDialogueTexture(DefaultNpcDialogueTexture::TEXTURE_NPC_10),
+				[SimpleNpcDialogueButton::simple("First")],
+				static function(Player $player, int $event, mixed $data) use(&$closed) : void{
+					if($event === NpcDialogue::EVENT_CLOSE){
+						$closed[] = $data;
+					}
+				}
+			));
+			$packet = $this->packet($golem);
+			if($acknowledge_open){
+				$this->clientRequest($player, self::CLIENT_OPEN, $packet);
+			}else{
+				$actor = $packet->getNpcActorUniqueId();
+				$scene = $packet->getSceneName();
+				$reason = "expected <client_open_ack, dialogue<{$actor}, {$scene}>> but received <client_respond, dialogue<{$actor}, {$scene}>>";
+			}
+			$golem->clearInbox();
+			$this->clientRequest($player, $action, $packet);
+			$this->assertSame([], $closed);
+			if($acknowledge_open && $action === self::CLIENT_RESPOND){
+				yield $this->waitUntil(fn() : bool => $golem->packets(NpcDialoguePacket::class) !== [], description: "server close after response");
+			}
+			$close = $this->packet($golem, NpcDialoguePacket::ACTION_CLOSE);
+			$this->assertSame($packet->getNpcActorUniqueId(), $close->getNpcActorUniqueId());
+			$this->assertSame($packet->getSceneName(), $close->getSceneName());
+			$this->assertSame([], $closed);
+			$this->clientRequest($player, self::CLIENT_CLOSE, $close);
+			$this->clientRequest($player, self::CLIENT_CLOSE, $close);
+			$this->assertSame([[NpcDialogueException::ERR_SERVER_CLOSED, $reason]], $closed);
 		}
 	}
 
@@ -211,6 +256,7 @@ final class NpcDialogueTest extends TestCase{
 		$open = $this->packet($golem);
 		$this->clientRequest($player, self::CLIENT_OPEN, $open);
 		$this->assertNull($result);
+		assert($cancel !== null);
 		$cancel("cancelled");
 		$this->assertSame([1, "cancelled"], $result);
 		$close = $this->packet($golem, NpcDialoguePacket::ACTION_CLOSE);
@@ -329,21 +375,64 @@ final class NpcDialogueTest extends TestCase{
 		$this->assertSame(["First", "Second", "Third"], $opened);
 	}
 
+	public function testSameTextureSupersedesQueuedRequest() : Generator{
+		$golem = yield $this->golem();
+		$player = $golem->player();
+		$texture = new DefaultNpcDialogueTexture(DefaultNpcDialogueTexture::TEXTURE_NPC_10);
+		$dialogue = static fn(string $name) : NpcDialogue => new SimpleNpcDialogue($name, "", $texture, [], static function() : void{});
+		NpcDialogueManager::send($player, $dialogue("First"));
+		$first = $this->packet($golem);
+		$this->clientRequest($player, self::CLIENT_OPEN, $first);
+		NpcDialogueManager::send($player, $dialogue("Second"));
+		$second = $this->packet($golem);
+		$errors = [];
+		Await::f2c(static function() use($player, $texture, &$errors) : Generator{
+			try{
+				yield from NpcDialogueManager::request($player, "Third", "", $texture);
+			}catch(NpcDialogueException $e){
+				$errors[] = [$e->getCode(), $e->getMessage()];
+			}
+		});
+		$this->assertSame([], $errors);
+		$this->assertSame($second->getSceneName(), $this->packet($golem)->getSceneName());
+		NpcDialogueManager::send($player, $dialogue("Fourth"));
+		$this->assertSame(1, count($errors));
+		$this->assertSame(NpcDialogueException::ERR_DIALOGUE_REPLACED, $errors[0][0]);
+		$this->assertTrue(str_contains($errors[0][1], "fire-and-forget rendering"));
+		$third = $this->packet($golem);
+		$this->assertSame("Third", $third->getNpcName());
+		$this->clientRequest($player, self::CLIENT_CLOSE, $first);
+		$this->clientRequest($player, self::CLIENT_CLOSE, $second);
+		$this->clientRequest($player, self::CLIENT_OPEN, $third);
+		$fourth = $this->packet($golem);
+		$this->assertSame("Fourth", $fourth->getNpcName());
+		$this->clientRequest($player, self::CLIENT_CLOSE, $third);
+		$this->clientRequest($player, self::CLIENT_OPEN, $fourth);
+		$this->clientRequest($player, self::CLIENT_CLOSE, $fourth);
+		$this->assertSame(1, count($errors));
+	}
+
 	public function testLatestDifferentTextureWaitsForCloseAcknowledgement() : Generator{
 		$golem = yield $this->golem();
 		$player = $golem->player();
 		$closed = [];
 		$dialogue = static function(string $name) use(&$closed) : NpcDialogue{
-			return NpcDialogueBuilder::create()->setName($name)
-				->setCloseListener(static function() use($name, &$closed) : void{ $closed[] = $name; })
-				->build();
+			return new SimpleNpcDialogue($name, "", new DefaultNpcDialogueTexture(DefaultNpcDialogueTexture::TEXTURE_NPC_10), [],
+				static function(Player $player, int $event, mixed $data) use($name, &$closed) : void{
+					if($event === NpcDialogue::EVENT_CLOSE){
+						$closed[] = [$name, $data];
+					}
+				}
+			);
 		};
 		NpcDialogueManager::send($player, $dialogue("first"));
 		$first = $this->packet($golem);
 		$this->clientRequest($player, self::CLIENT_OPEN, $first);
 		NpcDialogueManager::send($player, $dialogue("second"));
 		NpcDialogueManager::send($player, $dialogue("last"));
-		$this->assertSame(["second"], $closed);
+		$this->assertSame([
+			["second", [NpcDialogueException::ERR_DIALOGUE_REPLACED, "server sent another dialogue before this one could be sent"]]
+		], $closed);
 		$this->assertSame($first->getSceneName(), $this->packet($golem)->getSceneName());
 		$close = $this->packet($golem, NpcDialoguePacket::ACTION_CLOSE);
 		$this->assertSame($first->getNpcActorUniqueId(), $close->getNpcActorUniqueId());
@@ -353,10 +442,17 @@ final class NpcDialogueTest extends TestCase{
 		$last = $this->packet($golem);
 		$this->assertSame("last", $last->getNpcName());
 		$this->assertNotSame($first->getNpcActorUniqueId(), $last->getNpcActorUniqueId());
-		$this->assertSame(["second", "first"], $closed);
+		$this->assertSame([
+			["second", [NpcDialogueException::ERR_DIALOGUE_REPLACED, "server sent another dialogue before this one could be sent"]],
+			["first", [NpcDialogueException::ERR_DIALOGUE_REPLACED, "server sent another dialogue"]]
+		], $closed);
 		$this->clientRequest($player, self::CLIENT_OPEN, $last);
 		$this->clientRequest($player, self::CLIENT_CLOSE, $last);
-		$this->assertSame(["second", "first", "last"], $closed);
+		$this->assertSame([
+			["second", [NpcDialogueException::ERR_DIALOGUE_REPLACED, "server sent another dialogue before this one could be sent"]],
+			["first", [NpcDialogueException::ERR_DIALOGUE_REPLACED, "server sent another dialogue"]],
+			["last", [NpcDialogueException::ERR_PLAYER_CLOSED, "client close"]]
+		], $closed);
 	}
 
 	public function testWaitResolvesWhenDialogueIsAcknowledgedClosed() : Generator{
