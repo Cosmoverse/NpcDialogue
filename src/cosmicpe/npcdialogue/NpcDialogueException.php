@@ -8,34 +8,18 @@ use RuntimeException;
 
 class NpcDialogueException extends RuntimeException{
 
-	/**
-	 * Thrown when a player closes a dialogue, either from clicking
-	 * the cross button or pressing Esc key.
-	 */
+	/** Player closed the dialogue by clicking the cross button or by pressing Esc key. */
 	public const int ERR_PLAYER_CLOSED = 100001;
 
-	/**
-	 * Thrown when a player disconnects the server without responding
-	 * to a dialogue. Also thrown when sending a dialogue to a player
-	 * who is no longer connected.
-	 */
+	/** Player disconnected server while viewing the dialogue, or before the dialogue could be sent. */
 	public const int ERR_PLAYER_DISCONNECTED = 100002;
 
-	/**
-	 * Thrown when a player sends an invalid response value to the
-	 * server.
-	 */
+	/** Player sent an invalid response value to server (e.g., clicking a button that does not exist). */
 	public const int ERR_PLAYER_RESPONSE_INVALID = 100003;
 
-	/**
-	 * @param self::ERR_* $error
-	 * @return string
-	 */
-	public static function errorToString(int $error) : string{
-		return match($error){
-			self::ERR_PLAYER_CLOSED => "closed",
-			self::ERR_PLAYER_DISCONNECTED => "disconnected",
-			self::ERR_PLAYER_RESPONSE_INVALID => "invalid response",
-		};
-	}
+	/** {@see NpcDialogueManager::remove()} was invoked, or player clicked a button so server closed dialogue. */
+	public const int ERR_SERVER_CLOSED = 100004;
+
+	/** Dialogue was superseded by another dialogue. */
+	public const int ERR_DIALOGUE_REPLACED = 100005;
 }

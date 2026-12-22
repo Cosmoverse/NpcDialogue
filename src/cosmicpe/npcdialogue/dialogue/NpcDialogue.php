@@ -11,9 +11,7 @@ interface NpcDialogue{
 
 	public const int EVENT_OPEN = 0;
 	public const int EVENT_RESPONSE = 1;
-	public const int EVENT_RESPONSE_INVALID = 2;
-	public const int EVENT_CLOSE = 3;
-	public const int EVENT_DISCONNECT = 4;
+	public const int EVENT_CLOSE = 2;
 
 	public string $name{ get; }
 	public string $text{ get; }

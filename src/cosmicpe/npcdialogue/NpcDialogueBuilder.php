@@ -256,9 +256,6 @@ final class NpcDialogueBuilder{
 						}
 					}
 					break;
-				case NpcDialogue::EVENT_DISCONNECT:
-					unset($interactions[$player->getId()]);
-					break;
 			}
 		});
 	}
