@@ -40,20 +40,20 @@ final class NpcDialogueBuilder{
 	/** @var list<Closure(Player, int) : void> */
 	public array $response_listeners = [];
 
-	/** @var list<Closure(Player) : void> */
+	/** @var list<Closure(Player, NpcDialogueException::ERR_*, string) : void> */
 	public array $close_listeners = [];
 
 	/** @var list<Closure(Player) : void> */
 	public array $open_listeners = [];
 
 	/**
-	 * @param string $name
-	 * @param string $text
-	 * @param NpcDialogueTexture|null $texture
-	 * @param list<NpcDialogueButton> $buttons
-	 * @param (Closure(Player, int) : void)|null $on_respond
-	 * @param (Closure(Player) : void)|null $on_close
-	 * @param (Closure(Player) : void)|null $on_open
+	 * @param string $name {@see NpcDialogue::$name}
+	 * @param string $text {@see NpcDialogue::$text}
+	 * @param NpcDialogueTexture|null $texture {@see NpcDialogue::$texture}
+	 * @param list<NpcDialogueButton> $buttons {@see NpcDialogue::$buttons}
+	 * @param (Closure(Player, int) : void)|null $on_respond {@see NpcDialogue::EVENT_RESPONSE}
+	 * @param (Closure(Player, NpcDialogueException::ERR_*, string) : void)|null $on_close {@see NpcDialogue::EVENT_CLOSE}
+	 * @param (Closure(Player) : void)|null $on_open {@see NpcDialogue::EVENT_OPEN}
 	 */
 	public function __construct(
 		public string $name = "Default name",
@@ -76,37 +76,51 @@ final class NpcDialogueBuilder{
 		}
 	}
 
+	/**
+	 * @param string $name
+	 * @return self
+	 * @see NpcDialogue::$name
+	 */
 	public function setName(string $name) : self{
 		$this->name = $name;
 		return $this;
 	}
 
+	/**
+	 * @param string $text
+	 * @return self
+	 * @see NpcDialogue::$text
+	 */
 	public function setText(string $text) : self{
 		$this->text = $text;
 		return $this;
 	}
 
+	/**
+	 * @param NpcDialogueTexture $texture
+	 * @return self
+	 * @see NpcDialogue::$texture
+	 */
 	public function setTexture(NpcDialogueTexture $texture) : self{
 		$this->texture = $texture;
 		return $this;
 	}
 
 	/**
+	 * Uses the vanilla NPC entity as the portrait.
+	 *
 	 * @param DefaultNpcDialogueTexture::TEXTURE_* $id
-	 * @param NpcDialogueTextureOffset|null $picker_offset
-	 * @param NpcDialogueTextureOffset|null $portrait_offset
-	 * @param EntityMetadataCollection|null $metadata
-	 * @param float $yaw
-	 * @param float $pitch
-	 * @return self
 	 */
 	public function setDefaultNpcTexture(int $id, ?NpcDialogueTextureOffset $picker_offset = null, ?NpcDialogueTextureOffset $portrait_offset = null, ?EntityMetadataCollection $metadata = null, float $yaw = 0.0, float $pitch = 0.0) : self{
 		return $this->setTexture(new DefaultNpcDialogueTexture($id, $picker_offset, $portrait_offset, $metadata, $yaw, $pitch));
 	}
 
 	/**
+	 * Uses an entity as the portrait. If an {@see Entity} instance is supplied, a snapshot of the entity's metadata
+	 * is made and used as portrait. Alternatively, a string network ID may be supplied, e.g., {@see EntityIds::ZOMBIE}
+	 * or <code>"minecraft:bee"</code>, the entity.
+	 *
 	 * @param Entity|EntityIds::*|string $entity
-	 * @return self
 	 */
 	public function setEntityNpcTexture(Entity|string $entity, ?NpcDialogueTextureOffset $picker_offset = null, ?NpcDialogueTextureOffset $portrait_offset = null, ?EntityMetadataCollection $metadata = null, float $yaw = 0.0, float $pitch = 0.0) : self{
 		return $this->setTexture(match(true){
@@ -116,11 +130,16 @@ final class NpcDialogueBuilder{
 		});
 	}
 
+	/**
+	 * Uses a player as the portrait. Sets the provided skin on the player.
+	 */
 	public function setSkinNpcTexture(Skin $skin, ?NpcDialogueTextureOffset $picker_offset = null, ?NpcDialogueTextureOffset $portrait_offset = null, ?EntityMetadataCollection $metadata = null, ?Item $item = null, float $yaw = 0.0, float $pitch = 0.0) : self{
 		return $this->setTexture(new PlayerNpcDialogueTexture($skin, $picker_offset, $portrait_offset, $metadata, $item, $yaw, $pitch));
 	}
 
 	/**
+	 * Replaces all dialogue buttons with the provided list of buttons.
+	 * 
 	 * @param list<NpcDialogueButton> $buttons
 	 * @return self
 	 */
@@ -129,12 +148,21 @@ final class NpcDialogueBuilder{
 		return $this;
 	}
 
+	/**
+	 * Appends a button to the dialogue.
+	 * 
+	 * @param NpcDialogueButton $button
+	 * @return self
+	 */
 	public function addButton(NpcDialogueButton $button) : self{
 		$this->buttons[] = $button;
 		return $this;
 	}
 
 	/**
+	 * Adds a simple text button with an optional callback invoked on button press.
+	 * @see NpcDialogue::EVENT_RESPONSE
+	 *
 	 * @param string $name
 	 * @param (Closure(Player) : void)|null $on_click
 	 * @return self
@@ -144,6 +172,10 @@ final class NpcDialogueBuilder{
 	}
 
 	/**
+	 * Adds a text button with an optional callback invoked on button press. Unlike {@see self::addSimpleButton()}, the
+	 * callback is invoked with an {@see NpcDialogueInteraction} instead of {@see Player}.
+	 * @see NpcDialogue::EVENT_RESPONSE
+	 *
 	 * @param string $name
 	 * @param (Closure(NpcDialogueInteraction) : void)|null $on_click
 	 * @return self
@@ -153,6 +185,11 @@ final class NpcDialogueBuilder{
 	}
 
 	/**
+	 * Adds a text button with a callback invoked on button press. Like {@see self::addSimpleButton()}, the callback is
+	 * invoked with a {@see Player} instance. Unlike {@see self::addSimpleButton()} and {@see self::addContextButton()},
+	 * the callback is executed after the dialogue is closed at their end.
+	 * @see NpcDialogue::EVENT_CLOSE
+	 *
 	 * @param string $name
 	 * @param Closure(NpcDialogueInteraction) : void $on_click
 	 * @return self
@@ -162,6 +199,9 @@ final class NpcDialogueBuilder{
 	}
 
 	/**
+	 * Sets or removes the default button response listener.
+	 * @see NpcDialogue::EVENT_RESPONSE
+	 *
 	 * @param (Closure(Player, int) : void)|null $on_respond
 	 * @param int $index
 	 * @return self
@@ -176,7 +216,10 @@ final class NpcDialogueBuilder{
 	}
 
 	/**
-	 * @param (Closure(Player) : void)|null $on_close
+	 * Sets or removes the default dialogue close listener.
+	 * @see NpcDialogue::EVENT_CLOSE
+	 *
+	 * @param (Closure(Player, NpcDialogueException::ERR_*, string) : void)|null $on_close
 	 * @param int $index
 	 * @return self
 	 */
@@ -190,6 +233,9 @@ final class NpcDialogueBuilder{
 	}
 
 	/**
+	 * Sets or removes the default dialogue open listener.
+	 * @see NpcDialogue::EVENT_OPEN
+	 *
 	 * @param (Closure(Player) : void)|null $on_open
 	 * @param int $index
 	 * @return self
@@ -204,6 +250,9 @@ final class NpcDialogueBuilder{
 	}
 
 	/**
+	 * Appends a response listener. This behaves like {@see self::setResponseListener()} except it does not override
+	 * the previous entry, allowing you to stack multiple listeners.
+	 *
 	 * @param Closure(Player, int) : void $listener
 	 * @return self
 	 */
@@ -213,7 +262,10 @@ final class NpcDialogueBuilder{
 	}
 
 	/**
-	 * @param Closure(Player) : void $listener
+	 * Appends a dialogue close listener. This behaves like {@see self::setCloseListener()} except it does not override
+	 * the previous entry, allowing you to stack multiple listeners.
+	 *
+	 * @param Closure(Player, NpcDialogueException::ERR_*, string) : void $listener
 	 * @return self
 	 */
 	public function addCloseListener(Closure $listener) : self{
@@ -222,6 +274,9 @@ final class NpcDialogueBuilder{
 	}
 
 	/**
+	 * Appends a dialogue open listener. This behaves like {@see self::setOpenListener()} except it does not override
+	 * the previous entry, allowing you to stack multiple listeners.
+	 *
 	 * @param Closure(Player) : void $listener
 	 * @return self
 	 */
@@ -230,6 +285,11 @@ final class NpcDialogueBuilder{
 		return $this;
 	}
 
+	/**
+	 * Builds a dialogue. The returned dialogue is reusable, meaning it may be built once and sent to multiple players.
+	 *
+	 * @return NpcDialogue
+	 */
 	public function build() : NpcDialogue{
 		$buttons = $this->buttons;
 		$respond_listeners = $this->response_listeners;
@@ -256,10 +316,13 @@ final class NpcDialogueBuilder{
 				case NpcDialogue::EVENT_CLOSE:
 					$interaction = $interactions[$id = $player->getId()] ?? null;
 					unset($interactions[$id]);
+					[$errno, $errstr] = $data;
 					foreach($close_listeners as $listener){
-						$listener($player);
+						$listener($player, $errno, $errstr);
 					}
 					if($interaction !== null){
+						$interaction->errno = $errno;
+						$interaction->errstr = $errstr;
 						foreach($interaction->then as $callback){
 							$callback($interaction);
 						}

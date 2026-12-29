@@ -5,9 +5,15 @@ declare(strict_types=1);
 namespace cosmicpe\npcdialogue\dialogue;
 
 use Closure;
+use cosmicpe\npcdialogue\NpcDialogueException;
 use pocketmine\player\Player;
 
 final class NpcDialogueInteraction{
+
+	/** @var NpcDialogueException::ERR_* */
+	public int $errno = 0;
+
+	public string $errstr = "";
 
 	/**
 	 * @param Player $player

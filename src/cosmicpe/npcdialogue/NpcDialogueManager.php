@@ -114,7 +114,13 @@ final class NpcDialogueManager{
 		}
 	}
 
-	/** @param Closure(bool) : void $callback */
+	/**
+	 * Schedule a callback until the player is ready to accept dialogues. Effectively, this waits whether the player
+	 * is no longer viewing a dialogue nor has any pending to be sent. Callback may execute early with a `false` if the
+	 * player disconncted.
+	 *
+	 * @param Closure(bool) : void $callback
+	 */
 	public static function onReady(Player $player, Closure $callback) : void{
 		self::$instance !== null || throw new BadMethodCallException("NpcDialogue is not registered");
 		if(!isset(self::$instance->states[$id = $player->getId()])){
@@ -125,6 +131,8 @@ final class NpcDialogueManager{
 	}
 
 	/**
+	 * Removes a dialogue the player is currently viewing, and returns the removed dialogue.
+	 *
 	 * @param Player $player
 	 * @param array{int, string}|null $identifier
 	 * @return NpcDialogue|null
@@ -145,6 +153,8 @@ final class NpcDialogueManager{
 	}
 
 	/**
+	 * Like {@see self::request()}, but uses await-generator style syntax.
+	 *
 	 * @template TKey of string|int
 	 * @template TResponseType of mixed
 	 * @param Player $player
@@ -152,7 +162,7 @@ final class NpcDialogueManager{
 	 * @param string $text
 	 * @param NpcDialogueTexture|null $texture
 	 * @param array<TKey, NpcDialogueButton> $buttons
-	 * @param list<TResponseType>|null $button_mapping
+	 * @param list<TResponseType>|null $button_mapping When not null, uses this map to retrieve value rather than returning raw button index.
 	 * @return Generator<mixed, Await::RESOLVE|Await::REJECT|Await::ONCE, mixed, ($button_mapping is null ? TKey : TResponseType)>
 	 */
 	public static function request(Player $player, string $name, string $text, ?NpcDialogueTexture $texture = null, array $buttons = [], ?array $button_mapping = null) : Generator{
@@ -183,6 +193,8 @@ final class NpcDialogueManager{
 	}
 
 	/**
+	 * Like {@see self::onReady()}, but uses await-generator style syntax.
+	 *
 	 * @param Player $player
 	 * @return Generator<mixed, Await::RESOLVE|Await::REJECT|Await::ONCE, mixed, bool>
 	 */
