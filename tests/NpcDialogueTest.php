@@ -94,6 +94,59 @@ final class NpcDialogueTest extends TestCase{
 		$this->assertTrue($golem->isOnline());
 	}
 
+	public function testDeferredButtonLifecycle() : Generator{
+		[$first, $second] = yield $this->golems(2);
+		$first_player = $first->player();
+		$second_player = $second->player();
+		$events = [];
+		$dialogue = NpcDialogueBuilder::create()
+			->addSimpleButton("Ordinary")
+			->addDeferredButton("Deferred", static function(Player $player) use(&$events) : void{ $events[] = ["deferred", $player]; })
+			->setResponseListener(static function(Player $player, int $index) use(&$events) : void{ $events[] = ["response", $player, $index]; })
+			->setCloseListener(static function(Player $player, int $errno) use(&$events) : void{ $events[] = ["close", $player, $errno]; })
+			->build();
+
+		foreach([$first, $second] as $golem){
+			$player = $golem->player();
+			NpcDialogueManager::send($player, $dialogue);
+			$packet = $this->packet($golem);
+			$this->assertSame(["Ordinary", "Deferred"], array_column(json_decode($packet->getActionJson(), true, flags: JSON_THROW_ON_ERROR), "button_name"));
+			$this->clientRequest($player, self::CLIENT_OPEN, $packet);
+			$golem->clearInbox();
+			$this->clientRequest($player, self::CLIENT_RESPOND, $packet, 1);
+		}
+		$expected = [["response", $first_player, 1], ["response", $second_player, 1]];
+		$this->assertSame($expected, $events);
+		yield $this->waitUntil(fn() : bool => $first->packets(NpcDialoguePacket::class) !== [] && $second->packets(NpcDialoguePacket::class) !== [], description: "server close after deferred responses");
+		$close = $this->packet($first, NpcDialoguePacket::ACTION_CLOSE);
+		$this->packet($second, NpcDialoguePacket::ACTION_CLOSE);
+		$this->assertSame($expected, $events);
+
+		$this->clientRequest($first_player, self::CLIENT_CLOSE, $close);
+		$this->clientRequest($first_player, self::CLIENT_CLOSE, $close);
+		$expected[] = ["close", $first_player, NpcDialogueException::ERR_SERVER_CLOSED];
+		$expected[] = ["deferred", $first_player];
+		$this->assertSame($expected, $events);
+
+		$second->quit();
+		$expected[] = ["close", $second_player, NpcDialogueException::ERR_PLAYER_DISCONNECTED];
+		$expected[] = ["deferred", $second_player];
+		$this->assertSame($expected, $events);
+
+		foreach([null, 0] as $index){
+			NpcDialogueManager::send($first_player, $dialogue);
+			$packet = $this->packet($first);
+			$this->clientRequest($first_player, self::CLIENT_OPEN, $packet);
+			if($index !== null){
+				$this->clientRequest($first_player, self::CLIENT_RESPOND, $packet, $index);
+				$expected[] = ["response", $first_player, $index];
+			}
+			$this->clientRequest($first_player, self::CLIENT_CLOSE, $packet);
+			$expected[] = ["close", $first_player, NpcDialogueException::ERR_PLAYER_CLOSED];
+			$this->assertSame($expected, $events);
+		}
+	}
+
 	public function testOpenRequiresMatchingActorAndScene() : Generator{
 		$golem = yield $this->golem();
 		$player = $golem->player();
