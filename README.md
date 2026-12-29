@@ -208,10 +208,11 @@ $plugin->getScheduler()->scheduleRepeatingTask(new ClosureTask(function() use($p
 
 ### Send an inventory upon clicking a button
 NpcDialogue invokes button callback immediately, well before the dialogue closes on player's end. This prevents chaining
-mechanisms like sending an inventory or a form UI. NpcDialogue offers two approaches - an invocable `then()` during
-button press, and dialogue close listeners. `then()` is available when using `addContextButton()`, which unlike
-`addSimpleButton()` gives you a richer [NpcDialogueInteraction](src/cosmicpe/npcdialogue/dialogue/NpcDialogueInteraction.php).
+mechanisms like sending an inventory or a form UI. NpcDialogue offers three approaches - an invocable `then()` during
+button press, an `addDeferredButton()`, and dialogue close listeners. `then()` is available when using
+`addContextButton()`, which unlike `addSimpleButton()` gives you a richer [NpcDialogueInteraction](src/cosmicpe/npcdialogue/dialogue/NpcDialogueInteraction.php).
 ```php
+// using addContextButton():
 NpcDialogueManager::send($player, NpcDialogueBuilder::create()
     ->setDefaultNpcTexture(DefaultNpcDialogueTexture::TEXTURE_EVERYDAYBUSINESS_1)
     ->setName("Food delivery")
@@ -221,6 +222,14 @@ NpcDialogueManager::send($player, NpcDialogueBuilder::create()
             $menu->send($interaction->player);
         });
     })
+->build());
+
+// even simpler, using addDeferredButton():
+NpcDialogueManager::send($player, NpcDialogueBuilder::create()
+    ->setDefaultNpcTexture(DefaultNpcDialogueTexture::TEXTURE_EVERYDAYBUSINESS_1)
+    ->setName("Food delivery")
+    ->setText("Hey, I am your delivery rider. Here is the stuff you ordered.")
+    ->addDeferredButton("Collect stuff", fn(NpcDialogueInteraction $interaction) => $menu->send($interaction->player))
 ->build());
 ```
 ![img.png](resources-readme/example-10.webp)

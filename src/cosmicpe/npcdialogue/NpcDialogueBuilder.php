@@ -153,6 +153,15 @@ final class NpcDialogueBuilder{
 	}
 
 	/**
+	 * @param string $name
+	 * @param Closure(NpcDialogueInteraction) : void $on_click
+	 * @return self
+	 */
+	public function addDeferredButton(string $name, Closure $on_click) : self{
+		return $this->addContextButton($name, static fn(NpcDialogueInteraction $interaction) => $interaction->then[] = $on_click);
+	}
+
+	/**
 	 * @param (Closure(Player, int) : void)|null $on_respond
 	 * @param int $index
 	 * @return self
