@@ -552,8 +552,12 @@ final class NpcDialogueManager{
 					}
 					break;
 				case self::STATE_CLIENT_RESPOND:
-					if($op !== $expect || $data[0] !== $npc_actor_id || $data[1] !== $scene){
-						$reason = sprintf("expected <%s, dialogue<%d, %s>> but received <%s, dialogue<%d, %s>>", self::stateToString($expect), $npc_actor_id, $scene, self::stateToString($op), $data[0], $data[1]);
+					if($op !== $expect){
+						// this path is never reached in vanilla but if a custom client does invoke this path, we can
+						// safely ignore without attempting a server-side close.
+						$debugger?->debug(sprintf("Ignoring a response, expected %s but received %s", $expect !== null ? self::stateToString($expect) : "NULL", self::stateToString($op)));
+					}elseif($data[0] !== $npc_actor_id || $data[1] !== $scene){
+						$reason = sprintf("expected dialogue<%d, %s> but received dialogue<%d, %s>", $npc_actor_id, $scene, $data[0], $data[1]);
 						$states[] = [self::STATE_SERVER_CLOSE, $npc_actor_id, $scene, NpcDialogueException::ERR_SERVER_CLOSED, $reason];
 					}elseif(!isset($this->dialogues[$id]->buttons[$index = $data[2]])){
 						$expect = null;

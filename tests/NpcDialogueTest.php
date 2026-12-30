@@ -291,7 +291,7 @@ final class NpcDialogueTest extends TestCase{
 	}
 
 	#[DataProvider("serverCloseReasons")]
-	public function testServerCloseReason(bool $acknowledge_open, int $action, ?string $reason) : Generator{
+	public function testServerCloseReason(int $action, string $reason) : Generator{
 		$golem = yield $this->golem();
 		$player = $golem->player();
 		$closed = [];
@@ -306,17 +306,11 @@ final class NpcDialogueTest extends TestCase{
 			}
 		));
 		$packet = $this->packet($golem);
-		if($acknowledge_open){
-			$this->clientRequest($player, NpcRequestPacket::create($packet->getNpcActorUniqueId(), self::CLIENT_OPEN, "", 0, $packet->getSceneName()));
-		}else{
-			$actor = $packet->getNpcActorUniqueId();
-			$scene = $packet->getSceneName();
-			$reason = "expected <client_open_ack, dialogue<{$actor}, {$scene}>> but received <client_respond, dialogue<{$actor}, {$scene}>>";
-		}
+		$this->clientRequest($player, NpcRequestPacket::create($packet->getNpcActorUniqueId(), self::CLIENT_OPEN, "", 0, $packet->getSceneName()));
 		$golem->clearInbox();
 		$this->clientRequest($player, NpcRequestPacket::create($packet->getNpcActorUniqueId(), $action, "", 0, $packet->getSceneName()));
 		$this->assertSame([], $closed);
-		if($acknowledge_open && $action === self::CLIENT_RESPOND){
+		if($action === self::CLIENT_RESPOND){
 			yield $this->waitUntil(fn() : bool => $golem->packets(NpcDialoguePacket::class) !== [], description: "server close after response");
 		}
 		$close = $this->packet($golem, NpcDialoguePacket::ACTION_CLOSE);
@@ -329,9 +323,33 @@ final class NpcDialogueTest extends TestCase{
 	}
 
 	public static function serverCloseReasons() : iterable{
-		yield "duplicate open" => [true, self::CLIENT_OPEN, "out-of-state open ACK"];
-		yield "response before open" => [false, self::CLIENT_RESPOND, null];
-		yield "response timeout" => [true, self::CLIENT_RESPOND, "timeout after client interaction"];
+		yield "duplicate open" => [self::CLIENT_OPEN, "out-of-state open ACK"];
+		yield "response timeout" => [self::CLIENT_RESPOND, "timeout after client interaction"];
+	}
+
+	#[DataProvider("prematureResponseIdentities")]
+	public function testResponseBeforeOpenIsIgnored(int $actor_offset, string $scene_suffix) : Generator{
+		$golem = yield $this->golem();
+		$player = $golem->player();
+		$clicks = 0;
+		NpcDialogueManager::send($player, NpcDialogueBuilder::create()
+			->addSimpleButton("Okay", static function() use(&$clicks) : void{ ++$clicks; })
+			->build());
+		$packet = $this->packet($golem);
+		$golem->clearInbox();
+		$this->clientRequest($player, NpcRequestPacket::create($packet->getNpcActorUniqueId() + $actor_offset, self::CLIENT_RESPOND, "", 0, $packet->getSceneName() . $scene_suffix));
+		$this->assertSame(0, $clicks);
+		$this->assertSame([], $golem->packets(NpcDialoguePacket::class));
+		$this->clientRequest($player, NpcRequestPacket::create($packet->getNpcActorUniqueId(), self::CLIENT_OPEN, "", 0, $packet->getSceneName()));
+		$this->clientRequest($player, NpcRequestPacket::create($packet->getNpcActorUniqueId(), self::CLIENT_RESPOND, "", 0, $packet->getSceneName()));
+		$this->assertSame(1, $clicks);
+		$this->clientRequest($player, NpcRequestPacket::create($packet->getNpcActorUniqueId(), self::CLIENT_CLOSE, "", 0, $packet->getSceneName()));
+	}
+
+	public static function prematureResponseIdentities() : iterable{
+		yield "matching identity" => [0, ""];
+		yield "wrong actor" => [1, ""];
+		yield "wrong scene" => [0, "0"];
 	}
 
 	public function testRequestReplacementReason() : Generator{
@@ -473,7 +491,10 @@ final class NpcDialogueTest extends TestCase{
 		$this->clientRequest($player, NpcRequestPacket::create($second->getNpcActorUniqueId(), self::CLIENT_OPEN, "", 0, $second->getSceneName()));
 		$this->clientRequest($player, NpcRequestPacket::create($first->getNpcActorUniqueId(), self::CLIENT_RESPOND, "", 0, $first->getSceneName()));
 		$this->assertSame(0, $clicks);
-		$this->clientRequest($player, NpcRequestPacket::create($second->getNpcActorUniqueId(), self::CLIENT_CLOSE, "", 0, $second->getSceneName()));
+		$close = $this->packet($golem, NpcDialoguePacket::ACTION_CLOSE);
+		$this->assertSame($second->getNpcActorUniqueId(), $close->getNpcActorUniqueId());
+		$this->assertSame($second->getSceneName(), $close->getSceneName());
+		$this->clientRequest($player, NpcRequestPacket::create($close->getNpcActorUniqueId(), self::CLIENT_CLOSE, "", 0, $close->getSceneName()));
 	}
 
 	public function testCloseListenerCanOpenAnotherDialogue() : Generator{
