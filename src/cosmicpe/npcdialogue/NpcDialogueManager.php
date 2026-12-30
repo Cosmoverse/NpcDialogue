@@ -345,7 +345,9 @@ final class NpcDialogueManager{
 	 * @param string $errstr_queued
 	 */
 	private function detatchId(int $id, int $errno_viewing, string $errstr_viewing, int $errno_queued, string $errstr_queued) : void{
-		$this->resume($id, self::STATE_TERMINATE, [$errno_viewing, $errstr_viewing, $errno_queued, $errstr_queued]);
+		if($this->states[$id]->valid()){ // ideall always, but can be invalid if exception was thrown in/by generator
+			$this->resume($id, self::STATE_TERMINATE, [$errno_viewing, $errstr_viewing, $errno_queued, $errstr_queued]);
+		}
 		if(isset($this->waiters[$id])){
 			foreach($this->waiters[$id] as $cb){
 				$cb(false);
