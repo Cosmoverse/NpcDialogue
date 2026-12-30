@@ -345,15 +345,16 @@ final class NpcDialogueManager{
 	 * @param string $errstr_queued
 	 */
 	private function detatchId(int $id, int $errno_viewing, string $errstr_viewing, int $errno_queued, string $errstr_queued) : void{
-		if($this->states[$id]->valid()){ // ideall always, but can be invalid if exception was thrown in/by generator
-			$this->resume($id, self::STATE_TERMINATE, [$errno_viewing, $errstr_viewing, $errno_queued, $errstr_queued]);
-		}
-		if(isset($this->waiters[$id])){
-			foreach($this->waiters[$id] as $cb){
-				$cb(false);
-			}
-		}
+		// ideally always valid(), but can be invalid if exception was thrown in/by generator
+		$pending = $this->states[$id]->valid() ? $this->states[$id]->send([self::STATE_TERMINATE, $errno_viewing, $errstr_viewing, $errno_queued, $errstr_queued]) : [];
+		$waiters = $this->waiters[$id] ?? [];
 		unset($this->states[$id], $this->dialogues[$id], $this->eot_operations[$id], $this->waiters[$id]);
+		foreach($pending as [$player, $dialogue, $event_id, $event_data]){
+			$dialogue->onEvent($player, $event_id, $event_data);
+		}
+		foreach($waiters as $cb){
+			$cb(false);
+		}
 	}
 
 	private function destroy() : void{
