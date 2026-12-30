@@ -78,6 +78,22 @@ final class NpcDialogueTest extends TestCase{
 		$this->assertSame(["open", "close"], $events);
 	}
 
+	public function testDuplicateClientResponse() : Generator{
+		$golem = yield $this->golem();
+		$player = $golem->player();
+		$clicks = 0;
+		NpcDialogueManager::send($player, NpcDialogueBuilder::create()
+			->addSimpleButton("Okay", static function() use(&$clicks) : void{ ++$clicks; })
+			->build());
+		$packet = $this->packet($golem);
+		$this->clientRequest($player, NpcRequestPacket::create($packet->getNpcActorUniqueId(), self::CLIENT_OPEN, "", 0, $packet->getSceneName()));
+		$response = NpcRequestPacket::create($packet->getNpcActorUniqueId(), self::CLIENT_RESPOND, "", 0, $packet->getSceneName());
+		$this->clientRequest($player, $response);
+		$this->clientRequest($player, $response);
+		$this->assertSame(1, $clicks);
+		$this->clientRequest($player, NpcRequestPacket::create($packet->getNpcActorUniqueId(), self::CLIENT_CLOSE, "", 0, $packet->getSceneName()));
+	}
+
 	public function testResendingClosedDialogueCreatesNewActor() : Generator{
 		$golem = yield $this->golem();
 		$player = $golem->player();
