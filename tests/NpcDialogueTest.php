@@ -692,6 +692,26 @@ final class NpcDialogueTest extends TestCase{
 		$this->assertSame(["first" => false, "second" => false], $ready);
 	}
 
+	public function testResponseCanDisconnectAndCloseListenerCanSendDialogue() : Generator{
+		$golem = yield $this->golem();
+		$player = $golem->player();
+		$closed = [];
+		$next = NpcDialogueBuilder::create()
+			->setCloseListener(static function(Player $player, int $errno) use(&$closed) : void{ $closed[] = ["next", $errno]; })
+			->build();
+		NpcDialogueManager::send($player, NpcDialogueBuilder::create()
+			->addSimpleButton("Disconnect", static function() use($golem) : void{ $golem->quit(); })
+			->setCloseListener(static function(Player $player, int $errno) use($next, &$closed) : void{
+				$closed[] = ["first", $errno];
+				NpcDialogueManager::send($player, $next);
+			})
+			->build());
+		$packet = $this->packet($golem);
+		$this->clientRequest($player, NpcRequestPacket::create($packet->getNpcActorUniqueId(), self::CLIENT_OPEN, "", 0, $packet->getSceneName()));
+		$this->clientRequest($player, NpcRequestPacket::create($packet->getNpcActorUniqueId(), self::CLIENT_RESPOND, "", 0, $packet->getSceneName()));
+		$this->assertSame([["first", NpcDialogueException::ERR_PLAYER_DISCONNECTED], ["next", NpcDialogueException::ERR_PLAYER_DISCONNECTED]], $closed);
+	}
+
 	public function testOfflinePlayerRejectsDialogueAndWait() : Generator{
 		$golem = yield $this->golem();
 		$first_player = $golem->player();
